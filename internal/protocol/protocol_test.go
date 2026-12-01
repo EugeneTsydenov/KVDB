@@ -18,13 +18,17 @@ func header(op protocol.OpCode) protocol.Header {
 }
 
 func packet(op pb.Operation, req *pb.Request) *pb.Packet {
-	return &pb.Packet{Version: 1, ClientId: 11, RequestId: 22, Sequence: 33,
-		Op: op, Body: &pb.Packet_Request{Request: req}}
+	return &pb.Packet{
+		Version: 1, ClientId: 11, RequestId: 22, Sequence: 33,
+		Op: op, Body: &pb.Packet_Request{Request: req},
+	}
 }
 
 func TestEnumNumbers(t *testing.T) {
-	ops := []protocol.OpCode{protocol.OpPing, protocol.OpGet, protocol.OpSet, protocol.OpSetNX,
-		protocol.OpDel, protocol.OpTTL, protocol.OpExpire, protocol.OpKeys}
+	ops := []protocol.OpCode{
+		protocol.OpPing, protocol.OpGet, protocol.OpSet, protocol.OpSetNX,
+		protocol.OpDel, protocol.OpTTL, protocol.OpExpire, protocol.OpKeys,
+	}
 	for i, op := range ops {
 		if int(op) != i+1 || int(op.ToPbOperation()) != i+1 {
 			t.Errorf("%s has incorrect code", op)
@@ -34,10 +38,12 @@ func TestEnumNumbers(t *testing.T) {
 			t.Fatalf("operation conversion: %v, %v", got, err)
 		}
 	}
-	statuses := map[protocol.Status]int{protocol.StatusOK: 1, protocol.StatusNotFound: 2,
+	statuses := map[protocol.Status]int{
+		protocol.StatusOK: 1, protocol.StatusNotFound: 2,
 		protocol.StatusNotSet: 3, protocol.StatusBadRequest: 16, protocol.StatusUnknownOpCode: 17,
 		protocol.StatusUnsupportedVersion: 18, protocol.StatusTooLarge: 19, protocol.StatusInvalidArgument: 20,
-		protocol.StatusRequestConflict: 21, protocol.StatusServerBusy: 22, protocol.StatusInternalError: 127}
+		protocol.StatusRequestConflict: 21, protocol.StatusServerBusy: 22, protocol.StatusInternalError: 127,
+	}
 	for s, n := range statuses {
 		if int(s) != n || int(s.ToPbStatus()) != n {
 			t.Errorf("%s has incorrect code", s)
@@ -56,8 +62,10 @@ func TestRequestRoundTrip(t *testing.T) {
 	cases := []protocol.Request{
 		{Header: header(protocol.OpPing)},
 		{Header: header(protocol.OpGet), Key: []byte{0, 255}},
-		{Header: header(protocol.OpSet), Key: bytes.Repeat([]byte{255}, protocol.MaxKeyLen),
-			Value: bytes.Repeat([]byte{254}, protocol.MaxValueLen), TTLMs: protocol.MaxTTLMs},
+		{
+			Header: header(protocol.OpSet), Key: bytes.Repeat([]byte{255}, protocol.MaxKeyLen),
+			Value: bytes.Repeat([]byte{254}, protocol.MaxValueLen), TTLMs: protocol.MaxTTLMs,
+		},
 		{Header: header(protocol.OpSetNX), Key: []byte("k")},
 		{Header: header(protocol.OpDel), Key: []byte("k")},
 		{Header: header(protocol.OpTTL), Key: []byte("k")},
@@ -132,7 +140,6 @@ func TestEnvelopeValidation(t *testing.T) {
 		{"nil request", func(p *pb.Packet) { p.Body = &pb.Packet_Request{} }, protocol.ErrInvalidPacket},
 		{"typed nil request", func(p *pb.Packet) { p.Body = (*pb.Packet_Request)(nil) }, protocol.ErrInvalidPacket},
 		{"typed nil response", func(p *pb.Packet) { p.Body = (*pb.Packet_Response)(nil) }, protocol.ErrInvalidPacket},
-		{"typed nil ack", func(p *pb.Packet) { p.Body = (*pb.Packet_Ack)(nil) }, protocol.ErrInvalidPacket},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,35 +224,16 @@ func TestResponseSortingAndFallback(t *testing.T) {
 	if keys[0] != "z" {
 		t.Fatal("mutated caller keys")
 	}
-	data, err = protocol.EncodeResponse(protocol.Response{Header: header(protocol.OpKeys), Status: protocol.StatusOK,
-		Keys: []string{strings.Repeat("a", 256), strings.Repeat("b", 256), strings.Repeat("c", 256), strings.Repeat("d", 256), strings.Repeat("e", 256), strings.Repeat("f", 256)}})
+	data, err = protocol.EncodeResponse(protocol.Response{
+		Header: header(protocol.OpKeys), Status: protocol.StatusOK,
+		Keys: []string{strings.Repeat("a", 256), strings.Repeat("b", 256), strings.Repeat("c", 256), strings.Repeat("d", 256), strings.Repeat("e", 256), strings.Repeat("f", 256)},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err = protocol.DecodeResponse(data)
 	if err != nil || got.Status != protocol.StatusTooLarge || got.Header != header(protocol.OpKeys) || len(got.Keys) != 0 || len(data) > protocol.MaxPacketSize {
 		t.Fatalf("bad fallback: %#v, %v", got, err)
-	}
-}
-
-func TestAck(t *testing.T) {
-	h := header(protocol.OpSet)
-	data, err := protocol.EncodeAck(h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := protocol.DecodeAck(data)
-	if err != nil || got != h {
-		t.Fatalf("got %v, %v", got, err)
-	}
-	if _, err := protocol.DecodeRequest(data); err == nil {
-		t.Fatal("ACK accepted as request")
-	}
-	if _, err := protocol.DecodeResponse(data); err == nil {
-		t.Fatal("ACK accepted as response")
-	}
-	if _, err := protocol.DecodeHeader(data); err == nil {
-		t.Fatal("ACK accepted for error reply")
 	}
 }
 

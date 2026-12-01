@@ -63,7 +63,7 @@ Usage:
 
 Options:
   -addr string       Server address (default 127.0.0.1:9000)
-  -timeout duration  Request timeout (default 2s)
+  -timeout duration  Request timeout (default 1s)
 
 Commands:
   ping

@@ -21,7 +21,7 @@ type Store interface {
 
 var _ Store = (*storage.MemoryStore)(nil)
 
-// Handler decodes requests and dispatches commands to storage.
+// Handler dispatches commands to storage.
 type Handler struct {
 	store Store
 }
@@ -34,45 +34,10 @@ func New(store Store) (*Handler, error) {
 	return &Handler{store: store}, nil
 }
 
-// Handle processes a binary request and returns an encoded response.
-func (h *Handler) Handle(packet []byte) ([]byte, error) {
-	req, err := protocol.DecodeRequest(packet)
-	if err != nil {
-		return h.handleDecodeError(packet, err)
-	}
-
-	resp := h.execute(req)
-
-	return protocol.EncodeResponse(resp)
-}
-
-// handleDecodeError converts protocol errors into responses.
-func (h *Handler) handleDecodeError(
-	packet []byte,
-	decodeErr error,
-) ([]byte, error) {
-	if !protocol.ShouldReply(decodeErr) {
-		return nil, nil
-	}
-
-	header, err := protocol.DecodeHeader(packet)
-	if err != nil {
-		return nil, nil
-	}
-
-	resp := protocol.Response{
-		Header:  header,
-		Status:  protocol.StatusOf(decodeErr),
-		Message: decodeErr.Error(),
-	}
-
-	return protocol.EncodeResponse(resp)
-}
-
-// execute dispatches the request to the appropriate storage operation.
+// Handle dispatches the request to the appropriate storage operation.
 //
 //nolint:cyclop,funlen
-func (h *Handler) execute(req protocol.Request) protocol.Response {
+func (h *Handler) Handle(req protocol.Request) protocol.Response {
 	resp := protocol.Response{
 		Header: req.Header,
 		Status: protocol.StatusOK,
@@ -143,7 +108,7 @@ func (h *Handler) execute(req protocol.Request) protocol.Response {
 	if err != nil {
 		resp.Status = statusOfStorageError(err)
 		if resp.Status != protocol.StatusNotFound {
-			resp.Message = err.Error()
+			resp.Message = resp.Status.String()
 		}
 	}
 

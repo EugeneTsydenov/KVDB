@@ -61,13 +61,6 @@ func validateBody(packet *pb.Packet) error {
 
 		return validateResponse(packet.GetOp(), body.Response)
 
-	case *pb.Packet_Ack:
-		if body == nil {
-			return ErrInvalidPacket
-		}
-
-		return validateAck(packet.GetOp(), body.Ack)
-
 	default:
 		return ErrInvalidPacket
 	}
@@ -313,19 +306,6 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 				return ErrInvalidPacket
 			}
 		}
-	}
-
-	return nil
-}
-
-// validateAck checks the acknowledgement message.
-func validateAck(op pb.Operation, ack *pb.Ack) error {
-	if ack == nil {
-		return ErrInvalidPacket
-	}
-
-	if !validOperation(op) {
-		return ErrUnknownOpcode
 	}
 
 	return nil

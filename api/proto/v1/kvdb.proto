@@ -59,7 +59,6 @@ message Packet {
   oneof body {
     Request request = 10;
     Response response = 11;
-    Ack ack = 12;
   }
 }
 
@@ -103,9 +102,3 @@ message Response {
   // Error description.
   string message = 6;
 }
-
-// Ack confirms that a request was accepted.
-//
-// ACK does not mean the database operation has completed.
-// The final result is always sent in Response.
-message Ack {}

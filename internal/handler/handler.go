@@ -107,7 +107,9 @@ func (h *Handler) Handle(req protocol.Request) protocol.Response {
 
 	if err != nil {
 		resp.Status = statusOfStorageError(err)
-		resp.Message = resp.Status.String()
+		if resp.Status != protocol.StatusNotFound {
+			resp.Message = resp.Status.String()
+		}
 	}
 
 	return resp

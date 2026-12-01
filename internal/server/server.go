@@ -134,7 +134,7 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 	result, cached, err := s.dedup.Register(req.Header, packet)
 	if err != nil {
 		if errors.Is(err, dedup.ErrCacheFull) {
-			return encodeStatus(req.Header, protocol.StatusServerBusy)
+			return encodeError(req.Header, protocol.StatusServerBusy, "deduplication cache full")
 		}
 
 		return nil, fmt.Errorf("register request: %w", err)
@@ -148,7 +148,7 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 		return nil, nil
 
 	case dedup.Conflict:
-		return encodeStatus(req.Header, protocol.StatusRequestConflict)
+		return encodeError(req.Header, protocol.StatusRequestConflict, "request ID conflict")
 
 	case dedup.New:
 		// The request can be executed.
@@ -166,7 +166,7 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 	if err != nil {
 		log.Printf("encode response: %v", err)
 
-		resp, err = encodeStatus(req.Header, protocol.StatusInternalError)
+		resp, err = encodeError(req.Header, protocol.StatusInternalError, "internal server error")
 		if err != nil {
 			return nil, fmt.Errorf("encode internal error response: %w", err)
 		}
@@ -180,14 +180,16 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 	return resp, nil
 }
 
-// encodeStatus creates a response containing only a status.
-func encodeStatus(
+// encodeError creates a protocol error response with a required message.
+func encodeError(
 	header protocol.Header,
 	status protocol.Status,
+	message string,
 ) ([]byte, error) {
 	return protocol.EncodeResponse(protocol.Response{
-		Header: header,
-		Status: status,
+		Header:  header,
+		Status:  status,
+		Message: message,
 	})
 }
 
@@ -202,7 +204,7 @@ func handleDecodeError(packet []byte, decodeErr error) ([]byte, error) {
 		return nil, nil
 	}
 
-	return encodeStatus(header, protocol.StatusOf(decodeErr))
+	return encodeError(header, protocol.StatusOf(decodeErr), decodeErr.Error())
 }
 
 // Close releases the server's UDP socket.

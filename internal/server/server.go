@@ -13,7 +13,7 @@ import (
 )
 
 type Handler interface {
-	Handle(packet []byte) ([]byte, error)
+	Handle(req protocol.Request) protocol.Response
 }
 
 type Deduplicator interface {
@@ -89,16 +89,14 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 
 		if n == 0 || n > protocol.MaxPacketSize {
-			log.Printf("invalid packet len: %d", n)
+			log.Printf("invalid UDP packet length: %d", n)
 
 			continue
 		}
 
-		log.Printf("client request: %d %s", n, clientAddr)
-
 		resp, err := s.handlePacket(buf[:n])
 		if err != nil {
-			log.Printf("handle error: %v", err)
+			log.Printf("handle packet: %v", err)
 
 			continue
 		}
@@ -107,7 +105,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			continue
 		}
 
-		writeN, err := s.conn.WriteToUDP(resp, clientAddr)
+		n, err = s.conn.WriteToUDP(resp, clientAddr)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
@@ -118,33 +116,25 @@ func (s *Server) Serve(ctx context.Context) error {
 			continue
 		}
 
-		if writeN != len(resp) {
-			log.Printf(
-				"short UDP write: %d of %d bytes",
-				writeN, len(resp),
-			)
+		if n != len(resp) {
+			log.Printf("short UDP write: %d of %d bytes", n, len(resp))
 		}
 	}
 }
 
-// handlePacket applies deduplication before executing a request.
+// handlePacket validates and deduplicates a request before execution.
 //
 //nolint:cyclop
 func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 	req, err := protocol.DecodeRequest(packet)
 	if err != nil {
-		// Preserve the handler's protocol error handling.
-		return s.h.Handle(packet)
+		return handleDecodeError(packet, err)
 	}
 
 	result, cached, err := s.dedup.Register(req.Header, packet)
 	if err != nil {
 		if errors.Is(err, dedup.ErrCacheFull) {
-			return protocol.EncodeResponse(protocol.Response{
-				Header:  req.Header,
-				Status:  protocol.StatusServerBusy,
-				Message: "deduplication cache full",
-			})
+			return encodeStatus(req.Header, protocol.StatusServerBusy)
 		}
 
 		return nil, fmt.Errorf("register request: %w", err)
@@ -152,36 +142,34 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 
 	switch result {
 	case dedup.Completed:
-		// Return the original response without executing again.
 		return cached, nil
 
 	case dedup.InFlight:
-		// The original request is still being processed.
 		return nil, nil
 
 	case dedup.Conflict:
-		// Same request identity, different request contents.
-		return protocol.EncodeResponse(protocol.Response{
-			Header:  req.Header,
-			Status:  protocol.StatusRequestConflict,
-			Message: "request ID conflict",
-		})
+		return encodeStatus(req.Header, protocol.StatusRequestConflict)
 
 	case dedup.New:
-		// Only new requests are allowed to reach the handler.
+		// The request can be executed.
 
 	default:
-		return nil, errors.New("unknown deduplication result")
+		return nil, fmt.Errorf("unknown deduplication result: %d", result)
 	}
 
-	resp, err := s.h.Handle(packet)
+	response := s.h.Handle(req)
+
+	// The response must reference the original request.
+	response.Header = req.Header
+
+	resp, err := protocol.EncodeResponse(response)
 	if err != nil {
-		// Do not abort automatically: the operation might have
-		// already modified the store.
-		return nil, fmt.Errorf("execute request: %w", err)
-	}
-	if resp == nil {
-		return nil, errors.New("handler returned nil response")
+		log.Printf("encode response: %v", err)
+
+		resp, err = encodeStatus(req.Header, protocol.StatusInternalError)
+		if err != nil {
+			return nil, fmt.Errorf("encode internal error response: %w", err)
+		}
 	}
 
 	// Cache the response before sending it over UDP.
@@ -190,6 +178,31 @@ func (s *Server) handlePacket(packet []byte) ([]byte, error) {
 	}
 
 	return resp, nil
+}
+
+// encodeStatus creates a response containing only a status.
+func encodeStatus(
+	header protocol.Header,
+	status protocol.Status,
+) ([]byte, error) {
+	return protocol.EncodeResponse(protocol.Response{
+		Header: header,
+		Status: status,
+	})
+}
+
+// handleDecodeError converts recoverable protocol errors into responses.
+func handleDecodeError(packet []byte, decodeErr error) ([]byte, error) {
+	if !protocol.ShouldReply(decodeErr) {
+		return nil, nil
+	}
+
+	header, err := protocol.DecodeHeader(packet)
+	if err != nil {
+		return nil, nil
+	}
+
+	return encodeStatus(header, protocol.StatusOf(decodeErr))
 }
 
 // Close releases the server's UDP socket.

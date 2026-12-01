@@ -188,7 +188,6 @@ type Packet struct {
 	//
 	//	*Packet_Request
 	//	*Packet_Response
-	//	*Packet_Ack
 	Body          isPacket_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -284,15 +283,6 @@ func (x *Packet) GetResponse() *Response {
 	return nil
 }
 
-func (x *Packet) GetAck() *Ack {
-	if x != nil {
-		if x, ok := x.Body.(*Packet_Ack); ok {
-			return x.Ack
-		}
-	}
-	return nil
-}
-
 type isPacket_Body interface {
 	isPacket_Body()
 }
@@ -305,15 +295,9 @@ type Packet_Response struct {
 	Response *Response `protobuf:"bytes,11,opt,name=response,proto3,oneof"`
 }
 
-type Packet_Ack struct {
-	Ack *Ack `protobuf:"bytes,12,opt,name=ack,proto3,oneof"`
-}
-
 func (*Packet_Request) isPacket_Body() {}
 
 func (*Packet_Response) isPacket_Body() {}
-
-func (*Packet_Ack) isPacket_Body() {}
 
 // Request contains command arguments.
 type Request struct {
@@ -497,52 +481,12 @@ func (x *Response) GetMessage() string {
 	return ""
 }
 
-// Ack confirms that a request was accepted.
-//
-// ACK does not mean the database operation has completed.
-// The final result is always sent in Response.
-type Ack struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Ack) Reset() {
-	*x = Ack{}
-	mi := &file_kvdb_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Ack) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Ack) ProtoMessage() {}
-
-func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_kvdb_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Ack.ProtoReflect.Descriptor instead.
-func (*Ack) Descriptor() ([]byte, []int) {
-	return file_kvdb_proto_rawDescGZIP(), []int{3}
-}
-
 var File_kvdb_proto protoreflect.FileDescriptor
 
 const file_kvdb_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"kvdb.proto\x12\akvdb.v1\"\xa7\x02\n" +
+	"kvdb.proto\x12\akvdb.v1\"\x85\x02\n" +
 	"\x06Packet\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\x04R\bclientId\x12\x1d\n" +
@@ -552,8 +496,7 @@ const file_kvdb_proto_rawDesc = "" +
 	"\x02op\x18\x05 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op\x12,\n" +
 	"\arequest\x18\n" +
 	" \x01(\v2\x10.kvdb.v1.RequestH\x00R\arequest\x12/\n" +
-	"\bresponse\x18\v \x01(\v2\x11.kvdb.v1.ResponseH\x00R\bresponse\x12 \n" +
-	"\x03ack\x18\f \x01(\v2\f.kvdb.v1.AckH\x00R\x03ackB\x06\n" +
+	"\bresponse\x18\v \x01(\v2\x11.kvdb.v1.ResponseH\x00R\bresponseB\x06\n" +
 	"\x04body\"\x90\x01\n" +
 	"\aRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\fR\x03key\x12\x14\n" +
@@ -568,8 +511,7 @@ const file_kvdb_proto_rawDesc = "" +
 	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x12\n" +
 	"\x04keys\x18\x05 \x03(\fR\x04keys\x12\x18\n" +
-	"\amessage\x18\x06 \x01(\tR\amessage\"\x05\n" +
-	"\x03Ack*\xc5\x01\n" +
+	"\amessage\x18\x06 \x01(\tR\amessage*\xc5\x01\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPERATION_PING\x10\x01\x12\x11\n" +
@@ -607,26 +549,24 @@ func file_kvdb_proto_rawDescGZIP() []byte {
 }
 
 var file_kvdb_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kvdb_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_kvdb_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_kvdb_proto_goTypes = []any{
 	(Operation)(0),   // 0: kvdb.v1.Operation
 	(Status)(0),      // 1: kvdb.v1.Status
 	(*Packet)(nil),   // 2: kvdb.v1.Packet
 	(*Request)(nil),  // 3: kvdb.v1.Request
 	(*Response)(nil), // 4: kvdb.v1.Response
-	(*Ack)(nil),      // 5: kvdb.v1.Ack
 }
 var file_kvdb_proto_depIdxs = []int32{
 	0, // 0: kvdb.v1.Packet.op:type_name -> kvdb.v1.Operation
 	3, // 1: kvdb.v1.Packet.request:type_name -> kvdb.v1.Request
 	4, // 2: kvdb.v1.Packet.response:type_name -> kvdb.v1.Response
-	5, // 3: kvdb.v1.Packet.ack:type_name -> kvdb.v1.Ack
-	1, // 4: kvdb.v1.Response.status:type_name -> kvdb.v1.Status
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	1, // 3: kvdb.v1.Response.status:type_name -> kvdb.v1.Status
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_kvdb_proto_init() }
@@ -637,7 +577,6 @@ func file_kvdb_proto_init() {
 	file_kvdb_proto_msgTypes[0].OneofWrappers = []any{
 		(*Packet_Request)(nil),
 		(*Packet_Response)(nil),
-		(*Packet_Ack)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -645,7 +584,7 @@ func file_kvdb_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kvdb_proto_rawDesc), len(file_kvdb_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   4,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

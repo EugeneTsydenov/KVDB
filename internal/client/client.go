@@ -115,10 +115,6 @@ func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 		if n > protocol.MaxPacketSize {
 			continue
 		}
-		if _, err := protocol.DecodeAck(buf[:n]); err == nil {
-			// ACK never completes a request or extends its deadline.
-			continue
-		}
 
 		resp, err := protocol.DecodeResponse(buf[:n])
 		if err != nil {

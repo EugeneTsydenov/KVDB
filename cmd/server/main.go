@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"kvdb/internal/dedup"
 	"kvdb/internal/handler"
 	"kvdb/internal/server"
 	"kvdb/internal/storage"
@@ -26,7 +27,15 @@ func main() {
 		log.Fatalf("create handler: %v", err)
 	}
 
-	srv, err := server.New(":9000", h)
+	cache, err := dedup.NewCache(
+		dedup.DefaultTTL,
+		dedup.DefaultMaxEntries,
+	)
+	if err != nil {
+		log.Fatalf("create deduplication cache: %v", err)
+	}
+
+	srv, err := server.New(":9000", h, cache)
 	if err != nil {
 		log.Fatalf("create server: %v", err)
 	}

@@ -32,6 +32,16 @@ func EncodeRequest(req Request) ([]byte, error) {
 		return nil, ErrUnknownOpcode
 	}
 
+	var batchItems []*pb.BatchItem
+	for _, item := range req.BatchItems {
+		batchItems = append(batchItems, &pb.BatchItem{
+			Op:    item.Op.ToPbOperation(),
+			Key:   item.Key,
+			Value: item.Value,
+			TtlMs: item.TTLMs,
+		})
+	}
+
 	packet := &pb.Packet{
 		Version:   ProtocolVersion,
 		ClientId:  req.Header.ClientID,
@@ -41,12 +51,13 @@ func EncodeRequest(req Request) ([]byte, error) {
 
 		Body: &pb.Packet_Request{
 			Request: &pb.Request{
-				Key:     req.Key,
-				Value:   req.Value,
-				TtlMs:   req.TTLMs,
-				Pattern: req.Pattern,
-				Cursor:  req.Cursor,
-				Limit:   req.Limit,
+				Key:        req.Key,
+				Value:      req.Value,
+				TtlMs:      req.TTLMs,
+				Pattern:    req.Pattern,
+				Cursor:     req.Cursor,
+				Limit:      req.Limit,
+				BatchItems: batchItems,
 			},
 		},
 	}
@@ -72,6 +83,21 @@ func DecodeRequest(data []byte) (Request, error) {
 
 	req := body.Request
 
+	batchItems := make([]BatchItem, 0, len(req.GetBatchItems()))
+	for _, item := range req.GetBatchItems() {
+		itemOp, err := OpCodeFromPb(item.GetOp())
+		if err != nil {
+			return Request{}, err
+		}
+
+		batchItems = append(batchItems, BatchItem{
+			Op:    itemOp,
+			Key:   bytes.Clone(item.GetKey()),
+			Value: bytes.Clone(item.GetValue()),
+			TTLMs: item.GetTtlMs(),
+		})
+	}
+
 	return Request{
 		Header: Header{
 			Op:        op,
@@ -80,11 +106,12 @@ func DecodeRequest(data []byte) (Request, error) {
 			Sequence:  packet.GetSequence(),
 		},
 
-		Key:     bytes.Clone(req.GetKey()),
-		Value:   bytes.Clone(req.GetValue()),
-		TTLMs:   req.GetTtlMs(),
-		Pattern: req.GetPattern(),
-		Cursor:  req.GetCursor(),
-		Limit:   req.GetLimit(),
+		Key:        bytes.Clone(req.GetKey()),
+		Value:      bytes.Clone(req.GetValue()),
+		TTLMs:      req.GetTtlMs(),
+		Pattern:    req.GetPattern(),
+		Cursor:     req.GetCursor(),
+		Limit:      req.GetLimit(),
+		BatchItems: batchItems,
 	}, nil
 }

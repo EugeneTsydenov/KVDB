@@ -78,6 +78,13 @@ func validateRequest(op pb.Operation, req *pb.Request) error {
 		return ErrUnknownOpcode
 	}
 
+	if op == pb.Operation_OPERATION_BATCH {
+		return validateBatchRequest(req)
+	}
+	if len(req.GetBatchItems()) != 0 {
+		return ErrInvalidPacket
+	}
+
 	if len(req.GetKey()) > MaxKeyLen ||
 		len(req.GetValue()) > MaxValueLen ||
 		len(req.GetPattern()) > MaxPatternLen {
@@ -181,6 +188,10 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 	}
 
 	status := res.GetStatus()
+	if len(res.GetBatchResults()) != 0 &&
+		(op != pb.Operation_OPERATION_BATCH || status != pb.Status_STATUS_OK) {
+		return ErrInvalidPacket
+	}
 
 	if !validStatus(status) {
 		return ErrInvalidPacket
@@ -243,6 +254,9 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 	}
 
 	switch op {
+	case pb.Operation_OPERATION_BATCH:
+		return validateBatchResponse(res)
+
 	case pb.Operation_OPERATION_PING,
 		pb.Operation_OPERATION_SET,
 		pb.Operation_OPERATION_SETNX,
@@ -321,7 +335,8 @@ func validOperation(op pb.Operation) bool {
 		pb.Operation_OPERATION_DEL,
 		pb.Operation_OPERATION_TTL,
 		pb.Operation_OPERATION_EXPIRE,
-		pb.Operation_OPERATION_KEYS:
+		pb.Operation_OPERATION_KEYS,
+		pb.Operation_OPERATION_BATCH:
 		return true
 
 	default:

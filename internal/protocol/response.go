@@ -40,7 +40,7 @@ func EncodeResponse(resp Response) ([]byte, error) {
 		return data, nil
 	}
 
-	if !errors.Is(err, ErrPacketTooLarge) {
+	if resp.Header.Op == OpBatch || !errors.Is(err, ErrPacketTooLarge) {
 		return nil, err
 	}
 
@@ -64,6 +64,17 @@ func encodeResponse(resp Response) ([]byte, error) {
 		keys[i] = []byte(key)
 	}
 
+	batchResults := make([]*pb.BatchResult, 0, len(resp.BatchResults))
+	for _, result := range resp.BatchResults {
+		batchResults = append(batchResults, &pb.BatchResult{
+			Status:  result.Status.ToPbStatus(),
+			Value:   result.Value,
+			TtlMs:   result.TTLMs,
+			Deleted: result.Deleted,
+			Message: result.Message,
+		})
+	}
+
 	packet := &pb.Packet{
 		Version:   ProtocolVersion,
 		ClientId:  resp.Header.ClientID,
@@ -73,12 +84,13 @@ func encodeResponse(resp Response) ([]byte, error) {
 
 		Body: &pb.Packet_Response{
 			Response: &pb.Response{
-				Status:  resp.Status.ToPbStatus(),
-				Value:   resp.Value,
-				TtlMs:   resp.TTLMs,
-				Deleted: resp.Deleted,
-				Keys:    keys,
-				Message: resp.Message,
+				Status:       resp.Status.ToPbStatus(),
+				Value:        resp.Value,
+				TtlMs:        resp.TTLMs,
+				Deleted:      resp.Deleted,
+				Keys:         keys,
+				Message:      resp.Message,
+				BatchResults: batchResults,
 			},
 		},
 	}
@@ -113,6 +125,22 @@ func DecodeResponse(data []byte) (Response, error) {
 		keys[i] = string(key)
 	}
 
+	var batchResults []BatchResult
+	for _, result := range pbResp.GetBatchResults() {
+		resultStatus, err := StatusFromPb(result.GetStatus())
+		if err != nil {
+			return Response{}, err
+		}
+
+		batchResults = append(batchResults, BatchResult{
+			Status:  resultStatus,
+			Value:   bytes.Clone(result.GetValue()),
+			TTLMs:   result.GetTtlMs(),
+			Deleted: result.GetDeleted(),
+			Message: result.GetMessage(),
+		})
+	}
+
 	return Response{
 		Header: Header{
 			Op:        op,
@@ -121,11 +149,12 @@ func DecodeResponse(data []byte) (Response, error) {
 			Sequence:  packet.GetSequence(),
 		},
 
-		Status:  status,
-		Value:   bytes.Clone(pbResp.GetValue()),
-		TTLMs:   pbResp.GetTtlMs(),
-		Deleted: pbResp.GetDeleted(),
-		Keys:    keys,
-		Message: pbResp.GetMessage(),
+		Status:       status,
+		Value:        bytes.Clone(pbResp.GetValue()),
+		TTLMs:        pbResp.GetTtlMs(),
+		Deleted:      pbResp.GetDeleted(),
+		Keys:         keys,
+		Message:      pbResp.GetMessage(),
+		BatchResults: batchResults,
 	}, nil
 }

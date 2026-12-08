@@ -52,18 +52,9 @@ func validateBatchResponse(res *pb.Response) error {
 			return ErrPacketTooLarge
 		}
 
-		// Only the originating request can identify the exact operation at this index.
-		// Validate that the fields and status can represent a supported result.
-		op := pb.Operation_OPERATION_PING
-		switch {
-		case result.GetStatus() == pb.Status_STATUS_NOT_FOUND, len(result.GetValue()) != 0:
-			op = pb.Operation_OPERATION_GET
-		case result.GetStatus() == pb.Status_STATUS_NOT_SET:
-			op = pb.Operation_OPERATION_SETNX
-		case result.GetTtlMs() != 0:
-			op = pb.Operation_OPERATION_TTL
-		case result.GetDeleted() != 0:
-			op = pb.Operation_OPERATION_DEL
+		op := result.GetOp()
+		if !validOperation(op) || op == pb.Operation_OPERATION_BATCH || op == pb.Operation_OPERATION_KEYS {
+			return ErrInvalidPacket
 		}
 
 		if err := validateResponse(op, &pb.Response{

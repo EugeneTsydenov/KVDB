@@ -587,7 +587,9 @@ type BatchResult struct {
 	// DEL result: 0 or 1.
 	Deleted uint64 `protobuf:"varint,4,opt,name=deleted,proto3" json:"deleted,omitempty"`
 	// Error description, at most 32 bytes.
-	Message       string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	// Operation of the request item at the same index.
+	Op            Operation `protobuf:"varint,6,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -657,6 +659,13 @@ func (x *BatchResult) GetMessage() string {
 	return ""
 }
 
+func (x *BatchResult) GetOp() Operation {
+	if x != nil {
+		return x.Op
+	}
+	return Operation_OPERATION_UNSPECIFIED
+}
+
 var File_kvdb_proto protoreflect.FileDescriptor
 
 const file_kvdb_proto_rawDesc = "" +
@@ -695,13 +704,14 @@ const file_kvdb_proto_rawDesc = "" +
 	"\x02op\x18\x01 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\fR\x03key\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\fR\x05value\x12\x15\n" +
-	"\x06ttl_ms\x18\x04 \x01(\x04R\x05ttlMs\"\x97\x01\n" +
+	"\x06ttl_ms\x18\x04 \x01(\x04R\x05ttlMs\"\xbb\x01\n" +
 	"\vBatchResult\x12'\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x0f.kvdb.v1.StatusR\x06status\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value\x12\x15\n" +
 	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x18\n" +
-	"\amessage\x18\x05 \x01(\tR\amessage*\xda\x01\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\x12\"\n" +
+	"\x02op\x18\x06 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op*\xda\x01\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPERATION_PING\x10\x01\x12\x11\n" +
@@ -759,11 +769,12 @@ var file_kvdb_proto_depIdxs = []int32{
 	6, // 5: kvdb.v1.Response.batch_results:type_name -> kvdb.v1.BatchResult
 	0, // 6: kvdb.v1.BatchItem.op:type_name -> kvdb.v1.Operation
 	1, // 7: kvdb.v1.BatchResult.status:type_name -> kvdb.v1.Status
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	0, // 8: kvdb.v1.BatchResult.op:type_name -> kvdb.v1.Operation
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_kvdb_proto_init() }

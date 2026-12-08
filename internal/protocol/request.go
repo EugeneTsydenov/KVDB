@@ -83,19 +83,23 @@ func DecodeRequest(data []byte) (Request, error) {
 
 	req := body.Request
 
-	batchItems := make([]BatchItem, 0, len(req.GetBatchItems()))
-	for _, item := range req.GetBatchItems() {
+	items := req.GetBatchItems()
+	var batchItems []BatchItem
+	if len(items) != 0 {
+		batchItems = make([]BatchItem, len(items))
+	}
+	for i, item := range items {
 		itemOp, err := OpCodeFromPb(item.GetOp())
 		if err != nil {
 			return Request{}, err
 		}
 
-		batchItems = append(batchItems, BatchItem{
+		batchItems[i] = BatchItem{
 			Op:    itemOp,
 			Key:   bytes.Clone(item.GetKey()),
 			Value: bytes.Clone(item.GetValue()),
 			TTLMs: item.GetTtlMs(),
-		})
+		}
 	}
 
 	return Request{

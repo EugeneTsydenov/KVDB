@@ -141,4 +141,7 @@ message BatchResult {
 
   // Error description, at most 32 bytes.
   string message = 5;
+
+  // Operation of the request item at the same index.
+  Operation op = 6;
 }

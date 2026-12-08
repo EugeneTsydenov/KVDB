@@ -23,6 +23,7 @@ type Response struct {
 
 // BatchResult contains the result for the operation at the corresponding index.
 type BatchResult struct {
+	Op      OpCode
 	Status  Status
 	Value   []byte
 	TTLMs   int64
@@ -67,6 +68,7 @@ func encodeResponse(resp Response) ([]byte, error) {
 	batchResults := make([]*pb.BatchResult, 0, len(resp.BatchResults))
 	for _, result := range resp.BatchResults {
 		batchResults = append(batchResults, &pb.BatchResult{
+			Op:      result.Op.ToPbOperation(),
 			Status:  result.Status.ToPbStatus(),
 			Value:   result.Value,
 			TtlMs:   result.TTLMs,
@@ -127,12 +129,17 @@ func DecodeResponse(data []byte) (Response, error) {
 
 	var batchResults []BatchResult
 	for _, result := range pbResp.GetBatchResults() {
+		resultOp, err := OpCodeFromPb(result.GetOp())
+		if err != nil {
+			return Response{}, err
+		}
 		resultStatus, err := StatusFromPb(result.GetStatus())
 		if err != nil {
 			return Response{}, err
 		}
 
 		batchResults = append(batchResults, BatchResult{
+			Op:      resultOp,
 			Status:  resultStatus,
 			Value:   bytes.Clone(result.GetValue()),
 			TTLMs:   result.GetTtlMs(),

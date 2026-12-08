@@ -32,7 +32,7 @@ func EncodeRequest(req Request) ([]byte, error) {
 		return nil, ErrUnknownOpcode
 	}
 
-	var batchItems []*pb.BatchItem
+	batchItems := make([]*pb.BatchItem, 0, len(req.BatchItems))
 	for _, item := range req.BatchItems {
 		batchItems = append(batchItems, &pb.BatchItem{
 			Op:    item.Op.ToPbOperation(),

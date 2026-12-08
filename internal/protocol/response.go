@@ -100,6 +100,7 @@ func encodeResponse(resp Response) ([]byte, error) {
 	return Encode(packet)
 }
 
+//nolint:funlen
 func DecodeResponse(data []byte) (Response, error) {
 	packet, err := Decode(data)
 	if err != nil {
@@ -127,8 +128,12 @@ func DecodeResponse(data []byte) (Response, error) {
 		keys[i] = string(key)
 	}
 
+	results := pbResp.GetBatchResults()
 	var batchResults []BatchResult
-	for _, result := range pbResp.GetBatchResults() {
+	if len(results) != 0 {
+		batchResults = make([]BatchResult, 0, len(results))
+	}
+	for _, result := range results {
 		resultOp, err := OpCodeFromPb(result.GetOp())
 		if err != nil {
 			return Response{}, err

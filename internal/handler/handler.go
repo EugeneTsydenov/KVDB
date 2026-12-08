@@ -35,9 +35,46 @@ func New(store Store) (*Handler, error) {
 }
 
 // Handle dispatches the request to the appropriate storage operation.
+func (h *Handler) Handle(req protocol.Request) protocol.Response {
+	if req.Header.Op == protocol.OpBatch {
+		return h.handleBatch(req)
+	}
+
+	return h.handleCommand(req)
+}
+
+func (h *Handler) handleBatch(req protocol.Request) protocol.Response {
+	results := make([]protocol.BatchResult, len(req.BatchItems))
+	for i, item := range req.BatchItems {
+		header := req.Header
+		header.Op = item.Op
+		resp := h.handleCommand(protocol.Request{
+			Header: header,
+			Key:    item.Key,
+			Value:  item.Value,
+			TTLMs:  item.TTLMs,
+		})
+		results[i] = protocol.BatchResult{
+			Op:      item.Op,
+			Status:  resp.Status,
+			Value:   resp.Value,
+			TTLMs:   resp.TTLMs,
+			Deleted: resp.Deleted,
+			Message: resp.Message,
+		}
+	}
+
+	return protocol.Response{
+		Header:       req.Header,
+		Status:       protocol.StatusOK,
+		BatchResults: results,
+	}
+}
+
+// handleCommand runs a single storage command.
 //
 //nolint:cyclop,funlen
-func (h *Handler) Handle(req protocol.Request) protocol.Response {
+func (h *Handler) handleCommand(req protocol.Request) protocol.Response {
 	resp := protocol.Response{
 		Header: req.Header,
 		Status: protocol.StatusOK,

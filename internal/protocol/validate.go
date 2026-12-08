@@ -52,7 +52,15 @@ func validateBody(packet *pb.Packet) error {
 			return ErrInvalidPacket
 		}
 
-		return validateRequest(packet.GetOp(), body.Request)
+		op := packet.GetOp()
+		if err := validateRequest(op, body.Request); err != nil {
+			return err
+		}
+		if op == pb.Operation_OPERATION_BATCH {
+			return validateBatchResponseSize(packet)
+		}
+
+		return nil
 
 	case *pb.Packet_Response:
 		if body == nil {

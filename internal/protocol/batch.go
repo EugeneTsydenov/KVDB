@@ -1,6 +1,12 @@
 package protocol
 
-import "kvdb/internal/protocol/pb"
+import (
+	"strings"
+
+	"kvdb/internal/protocol/pb"
+
+	"google.golang.org/protobuf/proto"
+)
 
 const (
 	maxBatchItems    = 16
@@ -32,6 +38,53 @@ func validateBatchRequest(req *pb.Request) error {
 		}); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+// validateBatchResponseSize bounds the reply before any batch operation runs.
+func validateBatchResponseSize(request *pb.Packet) error {
+	items := request.GetRequest().GetBatchItems()
+	results := make([]*pb.BatchResult, len(items))
+	longestMessage := strings.Repeat("x", maxBatchErrorLen)
+	var largestValue []byte
+
+	for i, item := range items {
+		op := item.GetOp()
+		failure := &pb.BatchResult{Op: op, Status: pb.Status_STATUS_INTERNAL_ERROR, Message: longestMessage}
+		success := &pb.BatchResult{Op: op, Status: pb.Status_STATUS_OK}
+
+		switch op {
+		case pb.Operation_OPERATION_GET:
+			if largestValue == nil {
+				largestValue = make([]byte, MaxValueLen)
+			}
+			success.Value = largestValue
+		case pb.Operation_OPERATION_TTL:
+			success.TtlMs = int64(MaxTTLMs)
+		case pb.Operation_OPERATION_DEL:
+			success.Deleted = 1
+		}
+
+		results[i] = failure
+		if proto.Size(success) > proto.Size(failure) {
+			results[i] = success
+		}
+	}
+
+	reply := &pb.Packet{
+		Version:   ProtocolVersion,
+		ClientId:  request.GetClientId(),
+		RequestId: request.GetRequestId(),
+		Sequence:  request.GetSequence(),
+		Op:        request.GetOp(),
+		Body: &pb.Packet_Response{
+			Response: &pb.Response{Status: pb.Status_STATUS_OK, BatchResults: results},
+		},
+	}
+	if proto.Size(reply) > MaxPacketSize {
+		return ErrPacketTooLarge
 	}
 
 	return nil

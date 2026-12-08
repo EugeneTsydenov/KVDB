@@ -129,6 +129,7 @@ func DecodeResponse(data []byte) (Response, error) {
 	}
 
 	results := pbResp.GetBatchResults()
+	//nolint:prealloc
 	var batchResults []BatchResult
 	if len(results) != 0 {
 		batchResults = make([]BatchResult, 0, len(results))

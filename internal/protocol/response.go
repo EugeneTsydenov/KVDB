@@ -17,6 +17,17 @@ type Response struct {
 	Deleted uint64
 	Keys    []string
 	Message string
+
+	BatchResults []BatchResult
+}
+
+// BatchResult contains the result for the operation at the corresponding index.
+type BatchResult struct {
+	Status  Status
+	Value   []byte
+	TTLMs   int64
+	Deleted uint64
+	Message string
 }
 
 func EncodeResponse(resp Response) ([]byte, error) {

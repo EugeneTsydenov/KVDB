@@ -15,6 +15,16 @@ type Request struct {
 	Pattern string
 	Cursor  uint64
 	Limit   uint32
+
+	BatchItems []BatchItem
+}
+
+// BatchItem contains the arguments for one operation in a batch.
+type BatchItem struct {
+	Op    OpCode
+	Key   []byte
+	Value []byte
+	TTLMs uint64
 }
 
 func EncodeRequest(req Request) ([]byte, error) {

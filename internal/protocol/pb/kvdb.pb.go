@@ -34,6 +34,7 @@ const (
 	Operation_OPERATION_TTL         Operation = 6
 	Operation_OPERATION_EXPIRE      Operation = 7
 	Operation_OPERATION_KEYS        Operation = 8
+	Operation_OPERATION_BATCH       Operation = 9
 )
 
 // Enum value maps for Operation.
@@ -48,6 +49,7 @@ var (
 		6: "OPERATION_TTL",
 		7: "OPERATION_EXPIRE",
 		8: "OPERATION_KEYS",
+		9: "OPERATION_BATCH",
 	}
 	Operation_value = map[string]int32{
 		"OPERATION_UNSPECIFIED": 0,
@@ -59,6 +61,7 @@ var (
 		"OPERATION_TTL":         6,
 		"OPERATION_EXPIRE":      7,
 		"OPERATION_KEYS":        8,
+		"OPERATION_BATCH":       9,
 	}
 )
 
@@ -312,8 +315,10 @@ type Request struct {
 	// KEYS regular expression.
 	Pattern string `protobuf:"bytes,4,opt,name=pattern,proto3" json:"pattern,omitempty"`
 	// Reserved for future KEYS pagination.
-	Cursor        uint64 `protobuf:"varint,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	Limit         uint32 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
+	Cursor uint64 `protobuf:"varint,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit  uint32 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
+	// BATCH operations in execution order. Contains 1 to 16 items for BATCH.
+	BatchItems    []*BatchItem `protobuf:"bytes,7,rep,name=batch_items,json=batchItems,proto3" json:"batch_items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -390,6 +395,13 @@ func (x *Request) GetLimit() uint32 {
 	return 0
 }
 
+func (x *Request) GetBatchItems() []*BatchItem {
+	if x != nil {
+		return x.BatchItems
+	}
+	return nil
+}
+
 // Response contains the result of command execution.
 type Response struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -404,7 +416,9 @@ type Response struct {
 	// KEYS result.
 	Keys [][]byte `protobuf:"bytes,5,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Error description.
-	Message       string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	// Results of a BATCH response with status OK, in request order.
+	BatchResults  []*BatchResult `protobuf:"bytes,7,rep,name=batch_results,json=batchResults,proto3" json:"batch_results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -481,6 +495,168 @@ func (x *Response) GetMessage() string {
 	return ""
 }
 
+func (x *Response) GetBatchResults() []*BatchResult {
+	if x != nil {
+		return x.BatchResults
+	}
+	return nil
+}
+
+// BatchItem contains the arguments for one operation within a BATCH request.
+type BatchItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
+	Op Operation `protobuf:"varint,1,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
+	// GET, SET, SETNX, DEL, TTL, EXPIRE.
+	Key []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	// SET and SETNX.
+	Value []byte `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	// SET, SETNX and EXPIRE.
+	// For SET/SETNX, zero means no expiration.
+	TtlMs         uint64 `protobuf:"varint,4,opt,name=ttl_ms,json=ttlMs,proto3" json:"ttl_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchItem) Reset() {
+	*x = BatchItem{}
+	mi := &file_kvdb_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchItem) ProtoMessage() {}
+
+func (x *BatchItem) ProtoReflect() protoreflect.Message {
+	mi := &file_kvdb_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchItem.ProtoReflect.Descriptor instead.
+func (*BatchItem) Descriptor() ([]byte, []int) {
+	return file_kvdb_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *BatchItem) GetOp() Operation {
+	if x != nil {
+		return x.Op
+	}
+	return Operation_OPERATION_UNSPECIFIED
+}
+
+func (x *BatchItem) GetKey() []byte {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *BatchItem) GetValue() []byte {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *BatchItem) GetTtlMs() uint64 {
+	if x != nil {
+		return x.TtlMs
+	}
+	return 0
+}
+
+// BatchResult contains the result for the operation at the corresponding index.
+type BatchResult struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=kvdb.v1.Status" json:"status,omitempty"`
+	// GET result.
+	Value []byte `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	// TTL result. -1 means the key has no expiration.
+	TtlMs int64 `protobuf:"zigzag64,3,opt,name=ttl_ms,json=ttlMs,proto3" json:"ttl_ms,omitempty"`
+	// DEL result: 0 or 1.
+	Deleted uint64 `protobuf:"varint,4,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// Error description, at most 32 bytes.
+	Message       string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchResult) Reset() {
+	*x = BatchResult{}
+	mi := &file_kvdb_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchResult) ProtoMessage() {}
+
+func (x *BatchResult) ProtoReflect() protoreflect.Message {
+	mi := &file_kvdb_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchResult.ProtoReflect.Descriptor instead.
+func (*BatchResult) Descriptor() ([]byte, []int) {
+	return file_kvdb_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *BatchResult) GetStatus() Status {
+	if x != nil {
+		return x.Status
+	}
+	return Status_STATUS_UNSPECIFIED
+}
+
+func (x *BatchResult) GetValue() []byte {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *BatchResult) GetTtlMs() int64 {
+	if x != nil {
+		return x.TtlMs
+	}
+	return 0
+}
+
+func (x *BatchResult) GetDeleted() uint64 {
+	if x != nil {
+		return x.Deleted
+	}
+	return 0
+}
+
+func (x *BatchResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 var File_kvdb_proto protoreflect.FileDescriptor
 
 const file_kvdb_proto_rawDesc = "" +
@@ -497,21 +673,35 @@ const file_kvdb_proto_rawDesc = "" +
 	"\arequest\x18\n" +
 	" \x01(\v2\x10.kvdb.v1.RequestH\x00R\arequest\x12/\n" +
 	"\bresponse\x18\v \x01(\v2\x11.kvdb.v1.ResponseH\x00R\bresponseB\x06\n" +
-	"\x04body\"\x90\x01\n" +
+	"\x04body\"\xc5\x01\n" +
 	"\aRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\fR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value\x12\x15\n" +
 	"\x06ttl_ms\x18\x03 \x01(\x04R\x05ttlMs\x12\x18\n" +
 	"\apattern\x18\x04 \x01(\tR\apattern\x12\x16\n" +
 	"\x06cursor\x18\x05 \x01(\x04R\x06cursor\x12\x14\n" +
-	"\x05limit\x18\x06 \x01(\rR\x05limit\"\xa8\x01\n" +
+	"\x05limit\x18\x06 \x01(\rR\x05limit\x123\n" +
+	"\vbatch_items\x18\a \x03(\v2\x12.kvdb.v1.BatchItemR\n" +
+	"batchItems\"\xe3\x01\n" +
 	"\bResponse\x12'\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x0f.kvdb.v1.StatusR\x06status\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value\x12\x15\n" +
 	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x12\n" +
 	"\x04keys\x18\x05 \x03(\fR\x04keys\x12\x18\n" +
-	"\amessage\x18\x06 \x01(\tR\amessage*\xc5\x01\n" +
+	"\amessage\x18\x06 \x01(\tR\amessage\x129\n" +
+	"\rbatch_results\x18\a \x03(\v2\x14.kvdb.v1.BatchResultR\fbatchResults\"n\n" +
+	"\tBatchItem\x12\"\n" +
+	"\x02op\x18\x01 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\fR\x03key\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\fR\x05value\x12\x15\n" +
+	"\x06ttl_ms\x18\x04 \x01(\x04R\x05ttlMs\"\x97\x01\n" +
+	"\vBatchResult\x12'\n" +
+	"\x06status\x18\x01 \x01(\x0e2\x0f.kvdb.v1.StatusR\x06status\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value\x12\x15\n" +
+	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
+	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage*\xda\x01\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPERATION_PING\x10\x01\x12\x11\n" +
@@ -521,7 +711,8 @@ const file_kvdb_proto_rawDesc = "" +
 	"\rOPERATION_DEL\x10\x05\x12\x11\n" +
 	"\rOPERATION_TTL\x10\x06\x12\x14\n" +
 	"\x10OPERATION_EXPIRE\x10\a\x12\x12\n" +
-	"\x0eOPERATION_KEYS\x10\b*\xaf\x02\n" +
+	"\x0eOPERATION_KEYS\x10\b\x12\x13\n" +
+	"\x0fOPERATION_BATCH\x10\t*\xaf\x02\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTATUS_OK\x10\x01\x12\x14\n" +
@@ -549,24 +740,30 @@ func file_kvdb_proto_rawDescGZIP() []byte {
 }
 
 var file_kvdb_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kvdb_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_kvdb_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_kvdb_proto_goTypes = []any{
-	(Operation)(0),   // 0: kvdb.v1.Operation
-	(Status)(0),      // 1: kvdb.v1.Status
-	(*Packet)(nil),   // 2: kvdb.v1.Packet
-	(*Request)(nil),  // 3: kvdb.v1.Request
-	(*Response)(nil), // 4: kvdb.v1.Response
+	(Operation)(0),      // 0: kvdb.v1.Operation
+	(Status)(0),         // 1: kvdb.v1.Status
+	(*Packet)(nil),      // 2: kvdb.v1.Packet
+	(*Request)(nil),     // 3: kvdb.v1.Request
+	(*Response)(nil),    // 4: kvdb.v1.Response
+	(*BatchItem)(nil),   // 5: kvdb.v1.BatchItem
+	(*BatchResult)(nil), // 6: kvdb.v1.BatchResult
 }
 var file_kvdb_proto_depIdxs = []int32{
 	0, // 0: kvdb.v1.Packet.op:type_name -> kvdb.v1.Operation
 	3, // 1: kvdb.v1.Packet.request:type_name -> kvdb.v1.Request
 	4, // 2: kvdb.v1.Packet.response:type_name -> kvdb.v1.Response
-	1, // 3: kvdb.v1.Response.status:type_name -> kvdb.v1.Status
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	5, // 3: kvdb.v1.Request.batch_items:type_name -> kvdb.v1.BatchItem
+	1, // 4: kvdb.v1.Response.status:type_name -> kvdb.v1.Status
+	6, // 5: kvdb.v1.Response.batch_results:type_name -> kvdb.v1.BatchResult
+	0, // 6: kvdb.v1.BatchItem.op:type_name -> kvdb.v1.Operation
+	1, // 7: kvdb.v1.BatchResult.status:type_name -> kvdb.v1.Status
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_kvdb_proto_init() }
@@ -584,7 +781,7 @@ func file_kvdb_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kvdb_proto_rawDesc), len(file_kvdb_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

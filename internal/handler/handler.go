@@ -21,7 +21,7 @@ type Store interface {
 
 var _ Store = (*storage.MemoryStore)(nil)
 
-// Handler decodes requests and dispatches commands to storage.
+// Handler dispatches commands to storage.
 type Handler struct {
 	store Store
 }
@@ -34,45 +34,47 @@ func New(store Store) (*Handler, error) {
 	return &Handler{store: store}, nil
 }
 
-// Handle processes a binary request and returns an encoded response.
-func (h *Handler) Handle(packet []byte) ([]byte, error) {
-	req, err := protocol.DecodeRequest(packet)
-	if err != nil {
-		return h.handleDecodeError(packet, err)
+// Handle dispatches the request to the appropriate storage operation.
+func (h *Handler) Handle(req protocol.Request) protocol.Response {
+	if req.Header.Op == protocol.OpBatch {
+		return h.handleBatch(req)
 	}
 
-	resp := h.execute(req)
-
-	return protocol.EncodeResponse(resp)
+	return h.handleCommand(req)
 }
 
-// handleDecodeError converts protocol errors into responses.
-func (h *Handler) handleDecodeError(
-	packet []byte,
-	decodeErr error,
-) ([]byte, error) {
-	if !protocol.ShouldReply(decodeErr) {
-		return nil, nil
+func (h *Handler) handleBatch(req protocol.Request) protocol.Response {
+	results := make([]protocol.BatchResult, len(req.BatchItems))
+	for i, item := range req.BatchItems {
+		header := req.Header
+		header.Op = item.Op
+		resp := h.handleCommand(protocol.Request{
+			Header: header,
+			Key:    item.Key,
+			Value:  item.Value,
+			TTLMs:  item.TTLMs,
+		})
+		results[i] = protocol.BatchResult{
+			Op:      item.Op,
+			Status:  resp.Status,
+			Value:   resp.Value,
+			TTLMs:   resp.TTLMs,
+			Deleted: resp.Deleted,
+			Message: resp.Message,
+		}
 	}
 
-	header, err := protocol.DecodeHeader(packet)
-	if err != nil {
-		return nil, nil
+	return protocol.Response{
+		Header:       req.Header,
+		Status:       protocol.StatusOK,
+		BatchResults: results,
 	}
-
-	resp := protocol.Response{
-		Header:  header,
-		Status:  protocol.StatusOf(decodeErr),
-		Message: decodeErr.Error(),
-	}
-
-	return protocol.EncodeResponse(resp)
 }
 
-// execute dispatches the request to the appropriate storage operation.
+// handleCommand runs a single storage command.
 //
 //nolint:cyclop,funlen
-func (h *Handler) execute(req protocol.Request) protocol.Response {
+func (h *Handler) handleCommand(req protocol.Request) protocol.Response {
 	resp := protocol.Response{
 		Header: req.Header,
 		Status: protocol.StatusOK,
@@ -143,7 +145,7 @@ func (h *Handler) execute(req protocol.Request) protocol.Response {
 	if err != nil {
 		resp.Status = statusOfStorageError(err)
 		if resp.Status != protocol.StatusNotFound {
-			resp.Message = err.Error()
+			resp.Message = resp.Status.String()
 		}
 	}
 

@@ -15,11 +15,31 @@ type Request struct {
 	Pattern string
 	Cursor  uint64
 	Limit   uint32
+
+	BatchItems []BatchItem
+}
+
+// BatchItem contains the arguments for one operation in a batch.
+type BatchItem struct {
+	Op    OpCode
+	Key   []byte
+	Value []byte
+	TTLMs uint64
 }
 
 func EncodeRequest(req Request) ([]byte, error) {
 	if !req.Header.Op.Valid() {
 		return nil, ErrUnknownOpcode
+	}
+
+	batchItems := make([]*pb.BatchItem, 0, len(req.BatchItems))
+	for _, item := range req.BatchItems {
+		batchItems = append(batchItems, &pb.BatchItem{
+			Op:    item.Op.ToPbOperation(),
+			Key:   item.Key,
+			Value: item.Value,
+			TtlMs: item.TTLMs,
+		})
 	}
 
 	packet := &pb.Packet{
@@ -31,12 +51,13 @@ func EncodeRequest(req Request) ([]byte, error) {
 
 		Body: &pb.Packet_Request{
 			Request: &pb.Request{
-				Key:     req.Key,
-				Value:   req.Value,
-				TtlMs:   req.TTLMs,
-				Pattern: req.Pattern,
-				Cursor:  req.Cursor,
-				Limit:   req.Limit,
+				Key:        req.Key,
+				Value:      req.Value,
+				TtlMs:      req.TTLMs,
+				Pattern:    req.Pattern,
+				Cursor:     req.Cursor,
+				Limit:      req.Limit,
+				BatchItems: batchItems,
 			},
 		},
 	}
@@ -62,6 +83,25 @@ func DecodeRequest(data []byte) (Request, error) {
 
 	req := body.Request
 
+	items := req.GetBatchItems()
+	var batchItems []BatchItem
+	if len(items) != 0 {
+		batchItems = make([]BatchItem, len(items))
+	}
+	for i, item := range items {
+		itemOp, err := OpCodeFromPb(item.GetOp())
+		if err != nil {
+			return Request{}, err
+		}
+
+		batchItems[i] = BatchItem{
+			Op:    itemOp,
+			Key:   bytes.Clone(item.GetKey()),
+			Value: bytes.Clone(item.GetValue()),
+			TTLMs: item.GetTtlMs(),
+		}
+	}
+
 	return Request{
 		Header: Header{
 			Op:        op,
@@ -70,11 +110,12 @@ func DecodeRequest(data []byte) (Request, error) {
 			Sequence:  packet.GetSequence(),
 		},
 
-		Key:     bytes.Clone(req.GetKey()),
-		Value:   bytes.Clone(req.GetValue()),
-		TTLMs:   req.GetTtlMs(),
-		Pattern: req.GetPattern(),
-		Cursor:  req.GetCursor(),
-		Limit:   req.GetLimit(),
+		Key:        bytes.Clone(req.GetKey()),
+		Value:      bytes.Clone(req.GetValue()),
+		TTLMs:      req.GetTtlMs(),
+		Pattern:    req.GetPattern(),
+		Cursor:     req.GetCursor(),
+		Limit:      req.GetLimit(),
+		BatchItems: batchItems,
 	}, nil
 }

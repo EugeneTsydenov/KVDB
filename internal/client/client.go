@@ -12,7 +12,16 @@ import (
 	"kvdb/internal/protocol"
 )
 
-const DefaultTimeout = 2 * time.Second
+const (
+	DefaultTimeout = 1 * time.Second
+	MaxAttempts    = 3
+	AttemptTimeout = 200 * time.Millisecond
+)
+
+var (
+	ErrRetriesExhausted = errors.New("retry attempts exhausted")
+	ErrRequestTimeout   = errors.New("request deadline exceeded")
+)
 
 // Client communicates with KVDB over UDP.
 type Client struct {
@@ -56,7 +65,7 @@ func New(addr string, timeout time.Duration) (*Client, error) {
 // Do sends one request and waits for its response.
 // Requests sharing one Client are executed sequentially.
 //
-//nolint:cyclop,funlen
+//nolint:cyclop,funlen,gocognit
 func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -68,69 +77,113 @@ func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 		}
 		c.clientID, c.nextID, c.sequence = id, 0, 0
 	}
+
 	c.nextID++
 	c.sequence++
+
 	req.Header.ClientID = c.clientID
 	req.Header.RequestID = c.nextID
 	req.Header.Sequence = c.sequence
 
+	// Encode only once: retries must send identical bytes.
 	packet, err := protocol.EncodeRequest(req)
 	if err != nil {
 		return protocol.Response{}, fmt.Errorf("encode request: %w", err)
 	}
 
-	if err := c.conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
-		return protocol.Response{}, fmt.Errorf("set deadline: %w", err)
-	}
-
-	n, err := c.conn.Write(packet)
-	if err != nil {
-		return protocol.Response{}, fmt.Errorf("send request: %w", err)
-	}
-	if n != len(packet) {
-		return protocol.Response{}, fmt.Errorf(
-			"short UDP write: %d of %d bytes", n, len(packet),
-		)
-	}
-
+	totalDeadline := time.Now().Add(c.timeout)
 	buf := make([]byte, protocol.MaxPacketSize+1)
 
-	for {
-		n, err = c.conn.Read(buf)
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return protocol.Response{}, fmt.Errorf("client closed: %w", err)
-			}
+	for range MaxAttempts {
+		if !time.Now().Before(totalDeadline) {
+			return protocol.Response{}, ErrRequestTimeout
+		}
 
-			var netErr net.Error
-			if ok := errors.As(err, &netErr); ok && netErr.Timeout() {
+		attemptDeadline := time.Now().Add(AttemptTimeout)
+		if attemptDeadline.After(totalDeadline) {
+			attemptDeadline = totalDeadline
+		}
+
+		if err := c.conn.SetDeadline(attemptDeadline); err != nil {
+			return protocol.Response{}, fmt.Errorf("set deadline: %w", err)
+		}
+
+		// Send the same serialized packet on every attempt.
+		n, err := c.conn.Write(packet)
+		if err != nil {
+			return protocol.Response{}, fmt.Errorf("send request: %w", err)
+		}
+		if n != len(packet) {
+			return protocol.Response{}, fmt.Errorf(
+				"short UDP write: %d of %d bytes", n, len(packet),
+			)
+		}
+
+		// Wait for a matching final response.
+		for {
+			n, err := c.conn.Read(buf)
+			if err != nil {
+				if errors.Is(err, net.ErrClosed) {
+					return protocol.Response{}, fmt.Errorf(
+						"client closed: %w", err,
+					)
+				}
+
+				var netErr net.Error
+				if errors.As(err, &netErr) && netErr.Timeout() {
+					// Current attempt expired.
+					break
+				}
+
 				return protocol.Response{}, fmt.Errorf(
-					"server response timeout: %w", err,
+					"read response: %w", err,
 				)
 			}
 
-			return protocol.Response{}, fmt.Errorf("read response: %w", err)
-		}
+			if n > protocol.MaxPacketSize {
+				continue
+			}
 
-		if n > protocol.MaxPacketSize {
-			continue
-		}
-		if _, err := protocol.DecodeAck(buf[:n]); err == nil {
-			// ACK never completes a request or extends its deadline.
-			continue
-		}
+			resp, err := protocol.DecodeResponse(buf[:n])
+			if err != nil {
+				continue
+			}
 
-		resp, err := protocol.DecodeResponse(buf[:n])
-		if err != nil {
-			continue
-		}
+			if resp.Header != req.Header {
+				continue
+			}
+			if req.Header.Op == protocol.OpBatch && resp.Status == protocol.StatusOK &&
+				!matchesBatchResults(req.BatchItems, resp.BatchResults) {
+				continue
+			}
 
-		if resp.Header != req.Header {
-			continue
+			// Any valid final response completes the request,
+			// including NOT_FOUND, NOT_SET or other error statuses.
+			return resp, nil
 		}
-
-		return resp, nil
 	}
+
+	if !time.Now().Before(totalDeadline) {
+		return protocol.Response{}, ErrRequestTimeout
+	}
+
+	return protocol.Response{}, ErrRetriesExhausted
+}
+
+// DecodeResponse validates each result against its declared operation.
+// Matching those operations by position ties the validated results to the request.
+func matchesBatchResults(items []protocol.BatchItem, results []protocol.BatchResult) bool {
+	if len(items) != len(results) {
+		return false
+	}
+
+	for i, item := range items {
+		if item.Op != results[i].Op {
+			return false
+		}
+	}
+
+	return true
 }
 
 func newClientID() (uint64, error) {

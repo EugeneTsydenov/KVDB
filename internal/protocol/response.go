@@ -17,6 +17,18 @@ type Response struct {
 	Deleted uint64
 	Keys    []string
 	Message string
+
+	BatchResults []BatchResult
+}
+
+// BatchResult contains the result for the operation at the corresponding index.
+type BatchResult struct {
+	Op      OpCode
+	Status  Status
+	Value   []byte
+	TTLMs   int64
+	Deleted uint64
+	Message string
 }
 
 func EncodeResponse(resp Response) ([]byte, error) {
@@ -29,7 +41,7 @@ func EncodeResponse(resp Response) ([]byte, error) {
 		return data, nil
 	}
 
-	if !errors.Is(err, ErrPacketTooLarge) {
+	if resp.Header.Op == OpBatch || !errors.Is(err, ErrPacketTooLarge) {
 		return nil, err
 	}
 
@@ -53,6 +65,18 @@ func encodeResponse(resp Response) ([]byte, error) {
 		keys[i] = []byte(key)
 	}
 
+	batchResults := make([]*pb.BatchResult, 0, len(resp.BatchResults))
+	for _, result := range resp.BatchResults {
+		batchResults = append(batchResults, &pb.BatchResult{
+			Op:      result.Op.ToPbOperation(),
+			Status:  result.Status.ToPbStatus(),
+			Value:   result.Value,
+			TtlMs:   result.TTLMs,
+			Deleted: result.Deleted,
+			Message: result.Message,
+		})
+	}
+
 	packet := &pb.Packet{
 		Version:   ProtocolVersion,
 		ClientId:  resp.Header.ClientID,
@@ -62,12 +86,13 @@ func encodeResponse(resp Response) ([]byte, error) {
 
 		Body: &pb.Packet_Response{
 			Response: &pb.Response{
-				Status:  resp.Status.ToPbStatus(),
-				Value:   resp.Value,
-				TtlMs:   resp.TTLMs,
-				Deleted: resp.Deleted,
-				Keys:    keys,
-				Message: resp.Message,
+				Status:       resp.Status.ToPbStatus(),
+				Value:        resp.Value,
+				TtlMs:        resp.TTLMs,
+				Deleted:      resp.Deleted,
+				Keys:         keys,
+				Message:      resp.Message,
+				BatchResults: batchResults,
 			},
 		},
 	}
@@ -75,6 +100,7 @@ func encodeResponse(resp Response) ([]byte, error) {
 	return Encode(packet)
 }
 
+//nolint:funlen
 func DecodeResponse(data []byte) (Response, error) {
 	packet, err := Decode(data)
 	if err != nil {
@@ -102,6 +128,32 @@ func DecodeResponse(data []byte) (Response, error) {
 		keys[i] = string(key)
 	}
 
+	results := pbResp.GetBatchResults()
+	//nolint:prealloc
+	var batchResults []BatchResult
+	if len(results) != 0 {
+		batchResults = make([]BatchResult, 0, len(results))
+	}
+	for _, result := range results {
+		resultOp, err := OpCodeFromPb(result.GetOp())
+		if err != nil {
+			return Response{}, err
+		}
+		resultStatus, err := StatusFromPb(result.GetStatus())
+		if err != nil {
+			return Response{}, err
+		}
+
+		batchResults = append(batchResults, BatchResult{
+			Op:      resultOp,
+			Status:  resultStatus,
+			Value:   bytes.Clone(result.GetValue()),
+			TTLMs:   result.GetTtlMs(),
+			Deleted: result.GetDeleted(),
+			Message: result.GetMessage(),
+		})
+	}
+
 	return Response{
 		Header: Header{
 			Op:        op,
@@ -110,11 +162,12 @@ func DecodeResponse(data []byte) (Response, error) {
 			Sequence:  packet.GetSequence(),
 		},
 
-		Status:  status,
-		Value:   bytes.Clone(pbResp.GetValue()),
-		TTLMs:   pbResp.GetTtlMs(),
-		Deleted: pbResp.GetDeleted(),
-		Keys:    keys,
-		Message: pbResp.GetMessage(),
+		Status:       status,
+		Value:        bytes.Clone(pbResp.GetValue()),
+		TTLMs:        pbResp.GetTtlMs(),
+		Deleted:      pbResp.GetDeleted(),
+		Keys:         keys,
+		Message:      pbResp.GetMessage(),
+		BatchResults: batchResults,
 	}, nil
 }

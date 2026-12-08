@@ -1,279 +1,188 @@
-# Software Requirements Specification
+# Спецификация требований к KVDB
 
-## KVDB - Distributed Key-Value Database
+**Проект:** распределённая база данных «ключ - значение» для кэширования.
 
-10 November 2026
+**Авторы:** Tsydenov Evgeniy, Tikhonov Artem, Stecenko Danil.
 
-Authors: Tsydenov Evgeniy, Tikhonov Artem, Koidenko Semen, Stecenko Danil
+## 1. Введение
 
-## 1. Introduction
+### 1.1. Назначение
 
-### 1.1. Project idea
+KVDB - база данных на Go для хранения кэша и временных данных в оперативной памяти. Клиент записывает, читает и удаляет значения по ключу и может задавать время жизни записей. Redis служит ориентиром для базовых операций. Формат обмена и требования к командам KVDB определяются спецификацией проекта.
 
-KVDB is a Key-Value database written in Go. It is mainly designed to store cached and temporary data. A client uses a key to save, read, or delete a value. Keys may also have an expiration time.
+Проект предназначен для изучения устройства хранилищ в памяти, конкурентного доступа, сетевых протоколов, транзакций и распределённых систем.
 
-The final system is planned to work on several servers. Each server will store part of the data, and replicas will help the system continue working if a server fails.
+### 1.2. Область применения
 
-The project is inspired by Redis, but the storage engine and network protocol are developed by the team.
+Спецификация определяет требования к однонодовому и распределённому режимам KVDB. Она охватывает операции с данными, пакетную обработку, транзакции, Lua-скрипты, сетевой обмен и обработку отказов узлов.
 
-### 1.2. Purpose
+### 1.3. Термины
 
-The goal is to build a working database and learn how in-memory storage, concurrency, network protocols, transactions, and distributed systems work.
+- **Ключ** - идентификатор записи.
+- **Значение** - последовательность байтов, хранимая по ключу.
+- **TTL** - время жизни записи. При чтении TTL команда возвращает оставшееся время.
+- **Узел** - запущенный экземпляр сервера KVDB.
+- **Шард** - часть данных, размещённая на группе узлов.
+- **Слот** - логическая группа ключей, используемая при распределении данных.
+- **Основной узел** - узел, принимающий изменения для шарда.
+- **Реплика** - узел, хранящий копию шарда.
+- **Переключение при отказе** - передача роли основного узла после его отказа.
 
-The database is intended for applications that need fast access to temporary values. It is not intended to replace a permanent relational database.
+## 2. Общее описание системы
 
-### 1.3. Terms
+### 2.1. Пользователи
 
-- **Key:** A name used to find stored data.
-- **Value:** The data stored under a key.
-- **TTL:** The time left before a key expires.
-- **Node:** One running database server.
-- **Shard:** A part of the database's data.
-- **Slot:** A logical group of keys used to distribute data.
-- **Primary:** A node that accepts changes for a shard.
-- **Replica:** A node that keeps a copy of a shard.
-- **Failover:** Choosing a new primary when the old one fails.
+Клиентское приложение использует KVDB как кэш. Разработчик или оператор запускает серверы и проверяет их состояние. Для работы системы достаточно сетевого клиента или CLI.
 
-## 2. Users and system parts
+### 2.2. Режимы работы
 
-The main user is a developer whose application needs a cache. The application sends commands to KVDB and reads the results.
+В однонодовом режиме система состоит из хранилища, службы очистки истёкших записей, UDP-сервера и клиента. Распределённый режим включает маршрутизацию, репликацию, обнаружение отказов и восстановление.
 
-A developer or operator starts database nodes and checks their state. The project does not require a web interface.
+## 3. Функциональные требования
 
-The system will have these main parts:
+### 3.1. Базовые команды
 
-- An in-memory storage engine for keys, values, and expiration times.
-- A UDP server that accepts requests and sends responses.
-- A client program or library that uses the binary protocol.
-- Transaction and Lua script support for atomic changes.
-- Cluster components for routing, replication, failure detection, and recovery.
+| Команда | Требование |
+|---|---|
+| `PING` | Проверяет доступность сервера. |
+| `SET` | Сохраняет значение. Для существующего ключа заменяет значение и TTL. |
+| `GET` | Возвращает значение или `NOT_FOUND`, если ключ отсутствует либо истёк. |
+| `SETNX` | Создаёт запись, если ключ отсутствует либо истёк. Для существующей записи возвращает `NOT_SET` и сохраняет её значение. |
+| `DEL` | Удаляет один ключ и возвращает `1` при удалении или `0`, если ключ отсутствует либо истёк. |
 
-## 3. Functional requirements
+Хранилище должно сохранять произвольные байты, включая пустое значение. Одновременное изменение одного ключа из нескольких операций не должно нарушать целостность данных.
 
-### 3.1. Basic commands
+### 3.2. Время жизни записей
 
-The database must support these commands:
+- `SET` и `SETNX` принимают TTL в миллисекундах. Значение `0` задаёт запись без срока истечения.
+- `TTL` возвращает остаток в миллисекундах, `-1` для записи без срока истечения и `NOT_FOUND` для отсутствующего или истёкшего ключа. Положительный остаток меньше миллисекунды округляется до `0`.
+- `EXPIRE` устанавливает положительный TTL существующего ключа. Для отсутствующего или истёкшего ключа возвращается `NOT_FOUND`.
+- Истёкшие ключи должны вести себя как отсутствующие. Хранилище удаляет их при обращении и в ходе фоновой очистки.
 
-- `PING` checks whether the server responds.
-- `SET` stores a value under a key. If the key already exists, its value and TTL are replaced.
-- `GET` returns the value of a key. If the key does not exist or has expired, the result is `NOT_FOUND`.
-- `SETNX` stores a value only if the key does not exist or has expired. If the key exists, the result is `NOT_SET`.
-- `DEL` deletes one key and returns `1` if the key was removed or `0` if the key was missing or expired.
+### 3.3. Поиск ключей
 
-A value is stored as bytes. Commands that change the same key at the same time must not corrupt the stored data.
+`KEYS` принимает регулярное выражение в синтаксисе RE2 и возвращает подходящие неистёкшие ключи в лексикографическом порядке. Пустое выражение соответствует всем ключам. Если результат не помещается в одну датаграмму, сервер возвращает `TOO_LARGE`.
 
-### 3.2. Expiration
+Поля `cursor` и `limit` зарезервированы для пагинации. В текущем протоколе они должны быть нулевыми.
 
-A client must be able to set a TTL when it stores a value. TTL is given in milliseconds. A TTL of `0` in `SET` or `SETNX` means that the key does not expire.
+### 3.4. Пакетная обработка
 
-The `TTL` command returns the remaining lifetime. It returns `-1` when a key has no expiration time and `NOT_FOUND` when the key does not exist or has expired. A remaining time shorter than one millisecond is returned as `0`.
+Клиент должен иметь возможность передать несколько операций в одной UDP-датаграмме и получить результаты в одной ответной датаграмме. Операции выполняются в порядке списка, результаты возвращаются в том же порядке.
 
-The `EXPIRE` command changes the lifetime of an existing key. Its TTL must be greater than zero.
+До исполнения сервер должен проверить допустимость всех операций и возможность уложить ответ в лимит пакета. Повтор той же датаграммы обрабатывается по общим правилам дедупликации. Атомарное выполнение группы команд определяется требованиями к транзакциям.
 
-Expired keys must act like missing keys, even if they have not yet been physically removed. The system must remove expired keys during access and also clean them up in the background.
+### 3.5. Транзакции
 
-### 3.3. Key search
+База данных должна обеспечивать атомарное выполнение группы команд. Другие операции не должны наблюдать промежуточное состояние. Пример - удаление группы старых ключей и запись новых значений одним действием.
 
-The `KEYS` command must find keys using a regular expression. KVDB uses the RE2 regular expression syntax available in Go. Expired keys must not appear in the results.
+Формат транзакции и поведение при ошибках определяются при проектировании. Поддержка операций над несколькими шардами остаётся открытым вопросом.
 
-The server must return matching keys in lexicographic order. In the current protocol version, all results must fit into one response packet. If they do not fit, the server returns `TOO_LARGE` instead of sending a partial list.
+### 3.6. Выполнение Lua-скриптов
 
-The packet already contains `cursor` and `limit` fields, but pagination is not supported yet. Both request fields must be `0` in this version.
+Система должна поддерживать выполнение Lua-скриптов, которые используют встроенные операции базы данных. Выполнение скрипта должно быть атомарным относительно других операций над теми же данными. Формат передачи, доступные команды, ограничения времени выполнения и правила доступа к нескольким шардам определяются при проектировании.
 
-### 3.4. Transactions
+### 3.7. Распределённый режим
 
-The database must support a way to run several commands as one atomic operation. Other commands must not observe a partly completed transaction.
+- Система должна сопоставлять ключи слотам с помощью хеширования и распределять слоты между группами шардов. Запрос должен направляться к узлу, отвечающему за соответствующие данные.
+- По умолчанию в каждой группе должен быть один основной узел и две реплики. Число реплик должно настраиваться. Основной узел передаёт изменения репликам.
+- Кластер должен обнаруживать отказы узлов, выбирать новый основной узел при наличии подходящей реплики и восстанавливать недостающие копии данных.
+- При изменении состава кластера система должна уметь переносить слоты между узлами.
 
-For example, a client may need to delete several keys and create new keys as one operation. The transaction format, error handling, and support for operations on different shards still need to be designed.
+Порядок подтверждения записи, выбор основного узла и поведение при разделении сети определяются при проектировании распределённого режима.
 
-### 3.5. Lua scripts
+## 4. Требования к внешним интерфейсам
 
-Clients must be able to run Lua scripts for changes that require several steps. A script must execute atomically relative to other operations on the same data.
+### 4.1. Формат обмена
 
-The team still needs to define how scripts are sent, which commands scripts can use, how execution time is limited, and whether a script may access more than one shard.
+Клиент и сервер обмениваются сообщениями Protocol Buffers поверх UDP. Текущая версия протокола KVDB - `1`. Одна датаграмма содержит целиком один сериализованный `Packet` с запросом или ответом. Пакет содержит версию, идентификаторы клиента и запроса, порядковый номер и код операции. Ответ сохраняет идентификаторы, порядковый номер и код операции исходного запроса. `sequence` обозначает порядковый номер логического запроса в клиентской сессии и не задаёт порядок исполнения на сервере.
 
-### 3.6. Distributed storage
+Формат полей, коды команд и статусов, ограничения и обработка ошибок определены в спецификации протокола и схеме Protobuf. [PROTOCOL.md](../../docs/PROTOCOL.md), [kvdb.proto](../../api/proto/v1/kvdb.proto)
 
-The final database must run as a cluster of nodes. It will use hashing to map each key to a logical slot, then assign slots to shard groups.
+### 4.2. Ограничения
 
-A node stores only the shards assigned to it. The system must route a request to the node responsible for its key.
+| Параметр | Значение |
+|---|---:|
+| Размер сериализованного `Packet` целиком | 1400 байт |
+| Длина ключа | 256 байт |
+| Длина значения | 1024 байта |
+| Длина регулярного выражения | 256 байт |
+| Длина сообщения об ошибке | 256 байт |
+| Максимальный TTL | 9 223 372 036 854 мс |
 
-Each shard group is planned to have one primary and two replicas by default. The primary sends changes to its replicas. The number of replicas should be configurable.
+Клиент проверяет размер запроса перед отправкой. Сервер отбрасывает датаграммы, превышающие лимит. Если результат одиночной команды не помещается в ответ, сервер возвращает короткий `TOO_LARGE`. Для пакетной обработки действует предварительная проверка размера ответа из раздела 3.4.
 
-The cluster must detect failed nodes, select a replacement primary when possible, and restore missing copies of data. It must also move slots between nodes when servers are added or removed.
+### 4.3. Повторные отправки и дедупликация
 
-The exact rules for confirming writes, selecting a new primary, and resolving network splits have not been chosen yet.
+При отсутствии корректного финального ответа клиент может повторить отправку тех же сериализованных байтов. Начальная политика включает до трёх отправок, до 200 мс ожидания на попытку и общий предел ожидания 1 с по умолчанию. Корректный финальный статус завершает запрос.
 
-## 4. Main use cases
+Сервер валидирует запрос, затем проверяет его по паре `(client_id, request_id)` и отпечатку байтов датаграммы. Для точного повтора завершённого запроса возвращается сохранённый ответ. Валидный запрос с той же парой и другими байтами получает `REQUEST_CONFLICT`. Если принять новый запрос безопасно невозможно из-за заполнения кэша, сервер отвечает `SERVER_BUSY`.
 
-### 4.1. Store and read a value
+По умолчанию кэш вмещает до 100 000 записей, завершённые ответы хранятся 60 секунд с момента завершения. Подавление повторного исполнения действует в пределах окна хранения и жизни сервера. Таймаут клиента сам по себе не определяет, была ли выполнена команда.
 
-Actor: Client application.
+## 5. Нефункциональные требования
 
-1. The client sends `SET` with a key, value, and optional expiration time.
-2. The server stores the value and returns `OK`.
-3. The client sends `GET` for the same key.
-4. The server returns the value, unless the key was deleted or expired.
+### 5.1. Технология и конкурентность
 
-### 4.2. Create a value only once
+KVDB реализуется на Go и хранит данные в памяти. Сервер и клиент используют UDP. Хранилище должно безопасно работать при конкурентном доступе, включая одновременную фоновую очистку.
 
-Actor: Client application.
+### 5.2. Производительность
 
-1. The client sends `SETNX`.
-2. The server checks whether the key exists and is not expired.
-3. If the key is missing, it stores the new value and returns `OK`.
-4. Otherwise, it returns `NOT_SET` and keeps the old value.
+Цели проекта - около 10 000 активных UDP-клиентов на узел и около 300 узлов в будущем кластере. Эти показатели предстоит проверить нагрузочными прогонами. При оценке измеряются пропускная способность, p50, p99 и p99.9 задержки, потребление памяти и CPU. Численные пороги приёмки предстоит определить.
 
-### 4.3. Work with temporary data
+### 5.3. Надёжность и использование ресурсов
 
-Actor: Client application.
+Некорректные датаграммы не должны приводить к аварийному завершению сервера. Конкурентные операции не должны нарушать целостность данных. В распределённом режиме кластер должен сохранять доступ к данным при наличии доступной подходящей реплики.
 
-1. The client stores a value with a TTL.
-2. The client can request the remaining TTL or change it with `EXPIRE`.
-3. After the expiration time, `GET` returns `NOT_FOUND`.
-4. The server removes the expired entry during access or background cleanup.
+Фоновая очистка должна обрабатывать ограниченное число записей за проход. При оптимизации следует измерять стоимость копирования, блокировок и сетевого обмена.
 
-### 4.4. Find stored keys
+## 6. Сценарии использования
 
-Actor: Client application.
+### 6.1. Записать и прочитать значение
 
-1. The client sends `KEYS` with a regular expression.
-2. The server finds matching, non-expired keys.
-3. The server returns the sorted list if it fits into one packet.
-4. Otherwise, the server returns `TOO_LARGE`.
+1. Клиент отправляет `SET` с ключом, значением и при необходимости TTL.
+2. Сервер записывает значение и возвращает `OK`.
+3. Клиент отправляет `GET` для того же ключа.
+4. Сервер возвращает актуальное значение или `NOT_FOUND`, если записи уже нет.
 
-### 4.5. Recover after a node failure
+### 6.2. Создать запись при отсутствии ключа
 
-Actors: Cluster nodes.
+1. Клиент отправляет `SETNX`.
+2. Если ключ отсутствует или истёк, сервер записывает значение и возвращает `OK`.
+3. Если ключ существует, сервер сохраняет текущую запись и возвращает `NOT_SET`.
 
-1. A primary node stops responding.
-2. Other nodes detect the failure.
-3. The cluster selects a suitable replica as the new primary when possible.
-4. Requests are routed to the new primary.
-5. The cluster restores missing replicas after recovery.
+### 6.3. Использовать временные данные
 
-This is a planned scenario. The election and recovery rules are still under design.
+1. Клиент записывает значение с TTL.
+2. Пока ключ существует, клиент может запросить остаток времени или изменить срок через `EXPIRE`.
+3. После истечения срока `GET` возвращает `NOT_FOUND`. Хранилище удаляет истёкшую запись при обращении или в ходе фоновой очистки.
 
-## 5. Network protocol
+### 6.4. Найти ключи
 
-KVDB uses a custom binary protocol over UDP. One datagram contains one request or one response. All multi-byte numbers use big-endian order.
+1. Клиент отправляет `KEYS` с регулярным выражением.
+2. Сервер отбирает неистёкшие ключи и возвращает их в лексикографическом порядке.
+3. Если полный список превышает лимит пакета, сервер возвращает `TOO_LARGE`.
 
-### 5.1. Packet header
+### 6.5. Восстановить обслуживание после отказа узла
 
-Each packet starts with a 16-byte header:
+Для распределённого режима предусмотрен сценарий, при котором после отказа основного узла кластер обнаруживает отказ, при наличии подходящей реплики передаёт ей роль основного узла, перенаправляет запросы и восстанавливает недостающие копии данных.
 
-- `magic` - 2 bytes, value `0x4B56`.
-- `version` - 1 byte, currently `0x01`.
-- `opcode` - 1 byte, command type.
-- `status` - 1 byte, result status.
-- `flags` - 1 byte, request or response flag.
-- `payload_len` - 2 bytes, payload length.
-- `request_id` - 8 bytes, used to match a response to a request.
+## 7. Проверка требований
 
-The lowest bit of `flags` is `0` for requests and `1` for responses. Other flag bits must be zero. The request status is always zero. A response keeps the request's command code and request ID.
+- **Хранилище.** Базовые операции, замена значений, отсутствующие и истёкшие ключи, работа с TTL, поиск и конкурентный доступ.
+- **Протокол.** Формат Protobuf, идентификаторы, ограничения размера, допустимые статусы, повреждённые пакеты и слишком большие ответы.
+- **Сетевой обмен.** Полный путь запроса от клиента до хранилища, потеря запроса или ответа, идентичность байтов при Retry, возврат кэшированного ответа без повторной записи и обработка конфликтов.
+- **Пакетная обработка и атомарные операции.** Порядок исполнения и результатов батча, отказ до исполнения при превышении лимита, атомарность транзакций и Lua-скриптов.
+- **Распределённый режим.** Маршрутизация, репликация, обнаружение отказов, смена основного узла, восстановление и ребалансировка.
+- **Нагрузка.** В отчёте фиксируются аппаратная конфигурация, число узлов и клиентов, размеры запросов, пропускная способность, перцентили задержки и потребление ресурсов.
 
-### 5.2. Packet limits
+## 8. Открытые вопросы
 
-- Maximum packet size: 1400 bytes.
-- Header size: 16 bytes.
-- Maximum payload size: 1384 bytes.
-- Maximum key size: 256 bytes.
-- Maximum value size: 1024 bytes.
-- Maximum regular expression size: 256 bytes.
-- Maximum error message size: 256 bytes.
-- Maximum TTL: 9,223,372,036,854 milliseconds.
-
-Byte arrays have a two-byte length field followed by the data. Text strings use the same format and are encoded in UTF-8.
-
-### 5.3. Supported command codes
-
-- `0x01` - `PING`.
-- `0x02` - `GET`.
-- `0x03` - `SET`.
-- `0x04` - `SETNX`.
-- `0x05` - `DEL`.
-- `0x06` - `TTL`.
-- `0x07` - `EXPIRE`.
-- `0x08` - `KEYS`.
-
-Commands for transactions, Lua scripts, and cluster management are not part of this protocol version yet.
-
-### 5.4. Response statuses
-
-The protocol defines `OK`, `NOT_FOUND`, `NOT_SET`, `BAD_REQUEST`, `UNKNOWN_OPCODE`, `UNSUPPORTED_VERSION`, `TOO_LARGE`, `INVALID_ARGUMENT`, and `INTERNAL_ERROR`.
-
-The decoder must reject invalid packets safely. A broken packet must not cause a panic. Packets with an invalid size, magic value, or payload length are dropped without a response. Other errors use the status codes described in `docs/protocol.md`.
-
-UDP does not guarantee delivery or order. The planned client and server behavior includes timeouts, retries, and detection of repeated requests. These rules still need a separate design. In particular, repeating a write must not lead to an unexpected second execution.
-
-## 6. Non-functional requirements
-
-### 6.1. Technology
-
-KVDB is written in Go and uses in-memory storage. Clients communicate through UDP and the project's binary protocol. The code must support concurrent requests safely.
-
-### 6.2. Performance
-
-The long-term design goal is a cluster of about 300 nodes and about 10,000 active UDP clients per node. These numbers are targets for the architecture, not measured results.
-
-The database should have low response time and handle many requests at once. The team will measure latency, throughput, memory use, and CPU use during testing. Exact acceptance limits have not been set.
-
-### 6.3. Reliability
-
-Malformed packets must not crash the protocol decoder. The storage engine must not lose consistency because of concurrent operations.
-
-In cluster mode, the system should keep serving available data when a node fails and a suitable replica can take over. The accepted recovery time and possible loss of recent writes must be defined before cluster testing.
-
-### 6.4. Resource usage
-
-The implementation should avoid unnecessary memory copies, long global locks, and excessive network traffic. Background expiration should process a limited number of keys at a time rather than blocking the storage engine for a full scan.
-
-## 7. Current development state
-
-This section describes the code in the `develop` branch reviewed on 10 November 2026. It is not a list of finished product features.
-
-The following parts already have Go implementations:
-
-- A thread-safe in-memory store with `Set`, `Get`, `SetNX`, `Del`, `TTL`, `Expire`, and regex-based `Keys` operations.
-- Lazy expiration during storage operations.
-- A background expiration worker that periodically deletes expired entries in batches.
-- Request and response encoding and decoding for the eight command codes in protocol version 1.
-- Packet constants, size checks, status codes, and binary read/write helpers.
-- Unit tests for the storage engine, TTL behavior, and concurrent storage access.
-
-The storage's `Keys` method currently returns matches without sorting them. Sorting is required by the protocol description and must be done before a server response is sent.
-
-The server and CLI entry-point directories do not yet contain running programs. Therefore, the repository does not yet provide a complete client-to-server UDP workflow.
-
-The transaction, Lua script, and server directories are placeholders. The distributed routing, replication, failure detection, failover, and rebalancing features described above are also not present as working cluster components in the reviewed branch.
-
-The README lists the planned features, but this list should not be treated as evidence that they are all implemented.
-
-## 8. Testing
-
-The project should be checked with unit, integration, and performance tests.
-
-Storage tests must cover normal operations, missing keys, replacement of values, TTL expiration, and concurrent access. Key search tests must cover valid and invalid patterns, expired keys, sorting, and large results.
-
-Protocol tests must check header fields, byte order, request IDs, packet limits, invalid payloads, and status codes. Integration tests will be needed when the UDP server and client are available.
-
-Later cluster tests must cover request routing, replication, node failure, primary replacement, recovery, and rebalancing. Transactions and Lua scripts must be tested for atomic execution when they are implemented.
-
-Performance tests must report the hardware, number of nodes and clients, request sizes, latency, and throughput so that results can be compared.
-
-## 9. Decisions still needed
-
-Before the final version of this specification, the team needs to agree on several points:
-
-1. Will transactions and Lua scripts be part of the first release or added later?
-2. Can one transaction or script change keys on different shards?
-3. When is a replicated write considered successful: after the primary, a majority, or all replicas confirm it?
-4. What consistency guarantees are required during node failures and network splits?
-5. What hash function and number of logical slots will be used?
-6. How will nodes select a primary and avoid two primaries for one shard?
-7. What are the required response time, throughput, recovery time, and availability targets?
-8. What rules will the UDP client use for timeouts, retries, and duplicate requests?
-9. May all cached data be lost if every replica fails, or is disk persistence required?
-10. Will the project require client authentication, encryption, or cluster administration commands?
-
-These questions do not change the basic storage and protocol requirements, but they are important for the final distributed version.
+1. Какие результаты и ошибки должны возвращать транзакции и как ограничивать выполнение Lua-скриптов?
+2. Могут ли одна транзакция или один скрипт обращаться к нескольким шардам?
+3. Какой алгоритм хеширования и какое число слотов использовать?
+4. При каких подтверждениях реплик считать запись успешной?
+5. Как выбирать новый основной узел и предотвращать появление двух основных узлов при разделении сети?
+6. Какие гарантии согласованности, допустимой потери данных, доступности и времени восстановления принять?
+7. Какие пороги задержки и пропускной способности использовать для приёмки?
+8. Допустима ли потеря кэша при отказе всех узлов, хранящих его копии, или нужна запись на диск?
+9. Нужны ли аутентификация, шифрование или команды администрирования кластера?

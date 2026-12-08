@@ -10,9 +10,18 @@ import (
 )
 
 // parseRequest converts CLI arguments into a protocol request.
+func parseRequest(args []string) (protocol.Request, error) {
+	if len(args) != 0 && strings.EqualFold(args[0], "batch") {
+		return parseBatch(args[1:])
+	}
+
+	return parseCommand(args)
+}
+
+// parseCommand parses the arguments of a single database command.
 //
 //nolint:cyclop,funlen
-func parseRequest(args []string) (protocol.Request, error) {
+func parseCommand(args []string) (protocol.Request, error) {
 	var req protocol.Request
 
 	if len(args) == 0 {

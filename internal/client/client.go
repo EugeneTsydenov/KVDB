@@ -152,6 +152,10 @@ func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 			if resp.Header != req.Header {
 				continue
 			}
+			if req.Header.Op == protocol.OpBatch && resp.Status == protocol.StatusOK &&
+				!matchesBatchResults(req.BatchItems, resp.BatchResults) {
+				continue
+			}
 
 			// Any valid final response completes the request,
 			// including NOT_FOUND, NOT_SET or other error statuses.
@@ -164,6 +168,22 @@ func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 	}
 
 	return protocol.Response{}, ErrRetriesExhausted
+}
+
+// DecodeResponse validates each result against its declared operation.
+// Matching those operations by position ties the validated results to the request.
+func matchesBatchResults(items []protocol.BatchItem, results []protocol.BatchResult) bool {
+	if len(items) != len(results) {
+		return false
+	}
+
+	for i, item := range items {
+		if item.Op != results[i].Op {
+			return false
+		}
+	}
+
+	return true
 }
 
 func newClientID() (uint64, error) {

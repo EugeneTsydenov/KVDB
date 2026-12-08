@@ -56,6 +56,7 @@ func run(args []string) error {
 }
 
 func printUsage() {
+	//nolint:dupword
 	fmt.Fprintln(os.Stderr, `KVDB UDP CLI
 
 Usage:
@@ -74,11 +75,14 @@ Commands:
   ttl <key>
   expire <key> <ttl_ms>
   keys <regexp>
+  batch <command> [, <command> ...]
+                     Separate commands with commas. Quote '\,' for a literal trailing comma.
 
 Examples:
   kvdb ping
-  kvdb set username Evgeny
+  kvdb set username username
   kvdb get username
   kvdb set session abc 60000
+  kvdb batch set x 1, set n 2, get x
   kvdb keys "^user"`)
 }

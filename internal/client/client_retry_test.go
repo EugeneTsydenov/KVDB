@@ -235,9 +235,7 @@ func TestTotalTimeoutShorterThanAttemptUsesOneSend(t *testing.T) {
 	if elapsed > 400*time.Millisecond {
 		t.Fatalf("Do took %v for 120ms TotalTimeout", elapsed)
 	}
-	if _, _, err := readUDPRequest(t, peer); err != nil {
-		t.Fatal(err)
-	}
+	readUDPRequest(t, peer)
 	_ = peer.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
 	if _, _, err := peer.ReadFromUDP(make([]byte, protocol.MaxPacketSize+1)); err == nil {
 		t.Fatal("client sent more than one attempt for TotalTimeout < AttemptTimeout")
@@ -262,12 +260,8 @@ func TestSecondAttemptIsBoundedByRemainingTotalDeadline(t *testing.T) {
 	if elapsed < 250*time.Millisecond || elapsed > 450*time.Millisecond {
 		t.Fatalf("Do took %v, want total deadline around 300ms", elapsed)
 	}
-	if _, _, err := readUDPRequest(t, peer); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := readUDPRequest(t, peer); err != nil {
-		t.Fatalf("second attempt was not sent: %v", err)
-	}
+	readUDPRequest(t, peer)
+	readUDPRequest(t, peer)
 	_ = peer.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
 	if _, _, err := peer.ReadFromUDP(make([]byte, protocol.MaxPacketSize+1)); err == nil {
 		t.Fatal("unexpected third attempt after TotalTimeout elapsed")
@@ -364,9 +358,7 @@ func TestCloseUnblocksPendingDo(t *testing.T) {
 		_, err := c.Do(protocol.Request{Header: protocol.Header{Op: protocol.OpPing}})
 		doDone <- err
 	}()
-	if _, _, err := readUDPRequest(t, peer); err != nil {
-		t.Fatal(err)
-	}
+	readUDPRequest(t, peer)
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

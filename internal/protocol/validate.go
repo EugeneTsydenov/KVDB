@@ -53,6 +53,9 @@ func validateBody(packet *pb.Packet) error {
 		}
 
 		op := packet.GetOp()
+		if op == pb.Operation_OPERATION_TX {
+			return validateTxRequest(packet)
+		}
 		if err := validateRequest(op, body.Request); err != nil {
 			return err
 		}
@@ -196,8 +199,9 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 	}
 
 	status := res.GetStatus()
+	isTx := op == pb.Operation_OPERATION_TX
 	if len(res.GetBatchResults()) != 0 &&
-		(op != pb.Operation_OPERATION_BATCH || status != pb.Status_STATUS_OK) {
+		(status != pb.Status_STATUS_OK || (!isTx && op != pb.Operation_OPERATION_BATCH)) {
 		return ErrInvalidPacket
 	}
 
@@ -207,7 +211,7 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 
 	// Error responses must not contain command result data.
 	if isErrorStatus(status) {
-		if !validOperation(op) &&
+		if !isTx && !validOperation(op) &&
 			status != pb.Status_STATUS_UNKNOWN_OPCODE &&
 			status != pb.Status_STATUS_UNSUPPORTED_VERSION {
 			return ErrUnknownOpcode
@@ -220,7 +224,7 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 		return nil
 	}
 
-	if !validOperation(op) {
+	if !isTx && !validOperation(op) {
 		return ErrUnknownOpcode
 	}
 
@@ -264,6 +268,8 @@ func validateResponse(op pb.Operation, res *pb.Response) error {
 	switch op {
 	case pb.Operation_OPERATION_BATCH:
 		return validateBatchResponse(res)
+	case pb.Operation_OPERATION_TX:
+		return validateTxResponse(res)
 
 	case pb.Operation_OPERATION_PING,
 		pb.Operation_OPERATION_SET,

@@ -41,7 +41,7 @@ func EncodeResponse(resp Response) ([]byte, error) {
 		return data, nil
 	}
 
-	if resp.Header.Op == OpBatch || !errors.Is(err, ErrPacketTooLarge) {
+	if resp.Header.Op == OpBatch || resp.Header.Op == OpTx || !errors.Is(err, ErrPacketTooLarge) {
 		return nil, err
 	}
 

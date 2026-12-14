@@ -114,7 +114,7 @@ message Response {
 // BatchItem contains the arguments for one operation within a BATCH or TX request.
 message BatchItem {
   // PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
-  // TX accepts only SET or DEL.
+  // TX accepts the same operations except PING.
   Operation op = 1;
 
   // GET, SET, SETNX, DEL, TTL, EXPIRE.

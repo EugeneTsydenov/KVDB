@@ -16,6 +16,7 @@ enum Operation {
   OPERATION_EXPIRE = 7;
   OPERATION_KEYS = 8;
   OPERATION_BATCH = 9;
+  OPERATION_TX = 10;
 }
 
 // Status describes the result of a command.
@@ -82,7 +83,7 @@ message Request {
   uint64 cursor = 5;
   uint32 limit = 6;
 
-  // BATCH operations in execution order. Contains 1 to 16 items for BATCH.
+  // BATCH or TX operations in execution order. Contains 1 to 16 items.
   repeated BatchItem batch_items = 7;
 }
 
@@ -106,13 +107,14 @@ message Response {
   // Error description.
   string message = 6;
 
-  // Results of a BATCH response with status OK, in request order.
+  // Results of a BATCH or TX response with status OK, in request order.
   repeated BatchResult batch_results = 7;
 }
 
-// BatchItem contains the arguments for one operation within a BATCH request.
+// BatchItem contains the arguments for one operation within a BATCH or TX request.
 message BatchItem {
   // PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
+  // TX accepts only SET or DEL.
   Operation op = 1;
 
   // GET, SET, SETNX, DEL, TTL, EXPIRE.

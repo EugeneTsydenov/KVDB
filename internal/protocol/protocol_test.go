@@ -28,6 +28,7 @@ func TestEnumNumbers(t *testing.T) {
 	ops := []protocol.OpCode{
 		protocol.OpPing, protocol.OpGet, protocol.OpSet, protocol.OpSetNX,
 		protocol.OpDel, protocol.OpTTL, protocol.OpExpire, protocol.OpKeys,
+		protocol.OpBatch, protocol.OpTx,
 	}
 	for i, op := range ops {
 		if int(op) != i+1 || int(op.ToPbOperation()) != i+1 {
@@ -55,6 +56,18 @@ func TestEnumNumbers(t *testing.T) {
 	}
 	if protocol.OpUnspecified.Valid() || protocol.StatusUnspecified.Valid() {
 		t.Fatal("zero enums must be invalid")
+	}
+}
+
+func TestOpTxConversion(t *testing.T) {
+	if !protocol.OpTx.Valid() || protocol.OpTx.String() != "TX" {
+		t.Fatalf("OpTx.Valid() = %t, OpTx.String() = %q", protocol.OpTx.Valid(), protocol.OpTx.String())
+	}
+	if got := protocol.OpTx.ToPbOperation(); got != pb.Operation_OPERATION_TX || int32(got) != 10 {
+		t.Fatalf("OpTx.ToPbOperation() = %v (%d), want OPERATION_TX (10)", got, got)
+	}
+	if got, err := protocol.OpCodeFromPb(pb.Operation_OPERATION_TX); err != nil || got != protocol.OpTx {
+		t.Fatalf("OpCodeFromPb(OPERATION_TX) = %v, %v; want OpTx", got, err)
 	}
 }
 

@@ -35,21 +35,23 @@ const (
 	Operation_OPERATION_EXPIRE      Operation = 7
 	Operation_OPERATION_KEYS        Operation = 8
 	Operation_OPERATION_BATCH       Operation = 9
+	Operation_OPERATION_TX          Operation = 10
 )
 
 // Enum value maps for Operation.
 var (
 	Operation_name = map[int32]string{
-		0: "OPERATION_UNSPECIFIED",
-		1: "OPERATION_PING",
-		2: "OPERATION_GET",
-		3: "OPERATION_SET",
-		4: "OPERATION_SETNX",
-		5: "OPERATION_DEL",
-		6: "OPERATION_TTL",
-		7: "OPERATION_EXPIRE",
-		8: "OPERATION_KEYS",
-		9: "OPERATION_BATCH",
+		0:  "OPERATION_UNSPECIFIED",
+		1:  "OPERATION_PING",
+		2:  "OPERATION_GET",
+		3:  "OPERATION_SET",
+		4:  "OPERATION_SETNX",
+		5:  "OPERATION_DEL",
+		6:  "OPERATION_TTL",
+		7:  "OPERATION_EXPIRE",
+		8:  "OPERATION_KEYS",
+		9:  "OPERATION_BATCH",
+		10: "OPERATION_TX",
 	}
 	Operation_value = map[string]int32{
 		"OPERATION_UNSPECIFIED": 0,
@@ -62,6 +64,7 @@ var (
 		"OPERATION_EXPIRE":      7,
 		"OPERATION_KEYS":        8,
 		"OPERATION_BATCH":       9,
+		"OPERATION_TX":          10,
 	}
 )
 
@@ -317,7 +320,7 @@ type Request struct {
 	// Reserved for future KEYS pagination.
 	Cursor uint64 `protobuf:"varint,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	Limit  uint32 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
-	// BATCH operations in execution order. Contains 1 to 16 items for BATCH.
+	// BATCH or TX operations in execution order. Contains 1 to 16 items.
 	BatchItems    []*BatchItem `protobuf:"bytes,7,rep,name=batch_items,json=batchItems,proto3" json:"batch_items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -417,7 +420,7 @@ type Response struct {
 	Keys [][]byte `protobuf:"bytes,5,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Error description.
 	Message string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
-	// Results of a BATCH response with status OK, in request order.
+	// Results of a BATCH or TX response with status OK, in request order.
 	BatchResults  []*BatchResult `protobuf:"bytes,7,rep,name=batch_results,json=batchResults,proto3" json:"batch_results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -502,10 +505,11 @@ func (x *Response) GetBatchResults() []*BatchResult {
 	return nil
 }
 
-// BatchItem contains the arguments for one operation within a BATCH request.
+// BatchItem contains the arguments for one operation within a BATCH or TX request.
 type BatchItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
+	// TX accepts only SET or DEL.
 	Op Operation `protobuf:"varint,1,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
 	// GET, SET, SETNX, DEL, TTL, EXPIRE.
 	Key []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
@@ -711,7 +715,7 @@ const file_kvdb_proto_rawDesc = "" +
 	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x18\n" +
 	"\amessage\x18\x05 \x01(\tR\amessage\x12\"\n" +
-	"\x02op\x18\x06 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op*\xda\x01\n" +
+	"\x02op\x18\x06 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op*\xec\x01\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPERATION_PING\x10\x01\x12\x11\n" +
@@ -722,7 +726,9 @@ const file_kvdb_proto_rawDesc = "" +
 	"\rOPERATION_TTL\x10\x06\x12\x14\n" +
 	"\x10OPERATION_EXPIRE\x10\a\x12\x12\n" +
 	"\x0eOPERATION_KEYS\x10\b\x12\x13\n" +
-	"\x0fOPERATION_BATCH\x10\t*\xaf\x02\n" +
+	"\x0fOPERATION_BATCH\x10\t\x12\x10\n" +
+	"\fOPERATION_TX\x10\n" +
+	"*\xaf\x02\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTATUS_OK\x10\x01\x12\x14\n" +

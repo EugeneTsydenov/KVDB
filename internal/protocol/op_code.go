@@ -20,12 +20,13 @@ const (
 	OpExpire
 	OpKeys
 	OpBatch
+	OpTx
 )
 
 // Valid returns true if the command code is known. Otherwise, it returns false.
 func (o OpCode) Valid() bool {
 	switch o {
-	case OpPing, OpGet, OpSet, OpSetNX, OpDel, OpTTL, OpExpire, OpKeys, OpBatch:
+	case OpPing, OpGet, OpSet, OpSetNX, OpDel, OpTTL, OpExpire, OpKeys, OpBatch, OpTx:
 		return true
 	default:
 		return false
@@ -55,6 +56,8 @@ func (o OpCode) String() string {
 		return "KEYS"
 	case OpBatch:
 		return "BATCH"
+	case OpTx:
+		return "TX"
 	default:
 		return fmt.Sprintf("OpCode(%d)", int(o))
 	}
@@ -85,6 +88,8 @@ func OpCodeFromPb(op pb.Operation) (OpCode, error) {
 		return OpKeys, nil
 	case pb.Operation_OPERATION_BATCH:
 		return OpBatch, nil
+	case pb.Operation_OPERATION_TX:
+		return OpTx, nil
 	default:
 		return 0, ErrUnknownOpcode
 	}

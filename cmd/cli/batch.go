@@ -7,20 +7,24 @@ import (
 	"kvdb/internal/protocol"
 )
 
-func parseBatch(args []string) (protocol.Request, error) {
+func parseOperations(op protocol.OpCode, args []string) (protocol.Request, error) {
+	name := strings.ToLower(op.String())
 	commands := splitBatchArgs(args)
 	items := make([]protocol.BatchItem, len(commands))
 	for i, commandArgs := range commands {
 		command, err := parseCommand(commandArgs)
 		if err != nil {
-			return protocol.Request{}, fmt.Errorf("batch item %d: %w", i+1, err)
+			return protocol.Request{}, fmt.Errorf("%s item %d: %w", name, i+1, err)
 		}
-		if command.Header.Op == protocol.OpKeys {
-			return protocol.Request{}, fmt.Errorf("batch item %d: KEYS is not supported in BATCH", i+1)
+		commandOp := command.Header.Op
+		if commandOp == protocol.OpKeys || (op == protocol.OpTx && commandOp == protocol.OpPing) {
+			return protocol.Request{}, fmt.Errorf(
+				"%s item %d: %s is not supported in %s", name, i+1, commandOp, op,
+			)
 		}
 
 		items[i] = protocol.BatchItem{
-			Op:    command.Header.Op,
+			Op:    commandOp,
 			Key:   command.Key,
 			Value: command.Value,
 			TTLMs: command.TTLMs,
@@ -28,7 +32,7 @@ func parseBatch(args []string) (protocol.Request, error) {
 	}
 
 	return protocol.Request{
-		Header:     protocol.Header{Op: protocol.OpBatch},
+		Header:     protocol.Header{Op: op},
 		BatchItems: items,
 	}, nil
 }

@@ -72,6 +72,10 @@ func (s *fakeStore) Keys(pattern string) ([]string, error) {
 	return append([]string(nil), s.keys...), s.keysErr
 }
 
+func (s *fakeStore) ExecuteTransaction(ops []storage.TxOperation) ([]storage.TxResult, error) {
+	return nil, nil
+}
+
 func requestHeader(op protocol.OpCode) protocol.Header {
 	return protocol.Header{Op: op, ClientID: 41, RequestID: 42, Sequence: 43}
 }
@@ -107,8 +111,10 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 			wantStatus: protocol.StatusOK,
 		},
 		{
-			name:       "unknown operation maps to UNKNOWN_OPCODE without Store access",
-			req:        protocol.Request{Header: protocol.Header{Op: protocol.OpCode(99), ClientID: 41, RequestID: 42, Sequence: 43}},
+			name: "unknown operation maps to UNKNOWN_OPCODE without Store access",
+			req: protocol.Request{
+				Header: protocol.Header{Op: protocol.OpCode(99), ClientID: 41, RequestID: 42, Sequence: 43},
+			},
 			wantStatus: protocol.StatusUnknownOpCode,
 			wantMsg:    protocol.ErrUnknownOpcode.Error(),
 		},
@@ -121,8 +127,13 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 			wantCalls:  []storeCall{{name: "Get", key: "binary:key"}},
 		},
 		{
-			name:       "SET passes the original binary value and converts TTL milliseconds",
-			req:        protocol.Request{Header: requestHeader(protocol.OpSet), Key: []byte("k"), Value: binaryValue, TTLMs: 37},
+			name: "SET passes the original binary value and converts TTL milliseconds",
+			req: protocol.Request{
+				Header: requestHeader(protocol.OpSet),
+				Key:    []byte("k"),
+				Value:  binaryValue,
+				TTLMs:  37,
+			},
 			wantStatus: protocol.StatusOK,
 			wantCalls:  []storeCall{{name: "Set", key: "k", value: binaryValue, ttl: 37 * time.Millisecond}},
 		},
@@ -134,8 +145,13 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 			wantCalls:  []storeCall{{name: "SetNX", key: "k", value: binaryValue}},
 		},
 		{
-			name:       "SETNX true maps to OK",
-			req:        protocol.Request{Header: requestHeader(protocol.OpSetNX), Key: []byte("k"), Value: binaryValue, TTLMs: 2},
+			name: "SETNX true maps to OK",
+			req: protocol.Request{
+				Header: requestHeader(protocol.OpSetNX),
+				Key:    []byte("k"),
+				Value:  binaryValue,
+				TTLMs:  2,
+			},
 			configure:  func(s *fakeStore) { s.setNX = true },
 			wantStatus: protocol.StatusOK,
 			wantCalls:  []storeCall{{name: "SetNX", key: "k", value: binaryValue, ttl: 2 * time.Millisecond}},

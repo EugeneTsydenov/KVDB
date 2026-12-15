@@ -17,6 +17,7 @@ type Store interface {
 	TTL(key string) (time.Duration, error)
 	Expire(key string, ttl time.Duration) error
 	Keys(pattern string) ([]string, error)
+	ExecuteTransaction(ops []storage.TxOperation) ([]storage.TxResult, error)
 }
 
 var _ Store = (*storage.MemoryStore)(nil)
@@ -36,11 +37,14 @@ func New(store Store) (*Handler, error) {
 
 // Handle dispatches the request to the appropriate storage operation.
 func (h *Handler) Handle(req protocol.Request) protocol.Response {
-	if req.Header.Op == protocol.OpBatch {
+	switch req.Header.Op {
+	case protocol.OpBatch:
 		return h.handleBatch(req)
+	case protocol.OpTx:
+		return h.handleTx(req)
+	default:
+		return h.handleCommand(req)
 	}
-
-	return h.handleCommand(req)
 }
 
 func (h *Handler) handleBatch(req protocol.Request) protocol.Response {

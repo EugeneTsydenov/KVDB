@@ -11,8 +11,13 @@ import (
 
 // parseRequest converts CLI arguments into a protocol request.
 func parseRequest(args []string) (protocol.Request, error) {
-	if len(args) != 0 && strings.EqualFold(args[0], "batch") {
-		return parseBatch(args[1:])
+	if len(args) != 0 {
+		switch strings.ToLower(args[0]) {
+		case "batch":
+			return parseOperations(protocol.OpBatch, args[1:])
+		case "tx":
+			return parseOperations(protocol.OpTx, args[1:])
+		}
 	}
 
 	return parseCommand(args)

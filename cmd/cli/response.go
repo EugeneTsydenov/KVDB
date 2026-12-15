@@ -44,7 +44,7 @@ func printResponse(resp protocol.Response) error {
 	case protocol.OpTTL:
 		fmt.Printf("(integer) %d\n", resp.TTLMs)
 
-	case protocol.OpBatch:
+	case protocol.OpBatch, protocol.OpTx:
 		printBatchResults(resp.BatchResults)
 
 	case protocol.OpKeys:

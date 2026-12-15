@@ -76,6 +76,7 @@ Commands:
   expire <key> <ttl_ms>
   keys <regexp>
   batch <command> [, <command> ...]
+  tx <command> [, <command> ...]
                      Separate commands with commas. Quote '\,' for a literal trailing comma.
 
 Examples:
@@ -84,5 +85,6 @@ Examples:
   kvdb get username
   kvdb set session abc 60000
   kvdb batch set x 1, set n 2, get x
+  kvdb tx del old:1, set new:1 Alice, get new:1
   kvdb keys "^user"`)
 }

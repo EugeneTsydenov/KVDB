@@ -152,7 +152,8 @@ func (c *Client) Do(req protocol.Request) (protocol.Response, error) {
 			if resp.Header != req.Header {
 				continue
 			}
-			if req.Header.Op == protocol.OpBatch && resp.Status == protocol.StatusOK &&
+			if (req.Header.Op == protocol.OpBatch || req.Header.Op == protocol.OpTx) &&
+				resp.Status == protocol.StatusOK &&
 				!matchesBatchResults(req.BatchItems, resp.BatchResults) {
 				continue
 			}

@@ -78,7 +78,7 @@ func TestKVDBSoakTTLRetryMemoryAndShutdown(t *testing.T) {
 	}
 	addr := probe.LocalAddr().String()
 	_ = probe.Close()
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 	for i := 0; i < clientsCount; i++ {
 		if err := store.Set(fmt.Sprintf("stable:%d", i), storage.NewStringValue([]byte("permanent")), 0); err != nil {
 			t.Fatal(err)

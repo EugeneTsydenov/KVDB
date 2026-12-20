@@ -28,7 +28,7 @@ func startKVDBForTest(t *testing.T) (string, *storage.MemoryStore) {
 		t.Fatal(err)
 	}
 
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 	h, err := handler.New(store)
 	if err != nil {
 		t.Fatal(err)

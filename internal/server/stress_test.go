@@ -16,7 +16,7 @@ import (
 
 func TestDedupCacheSaturationAndRecoveryOverLoopbackUDP(t *testing.T) {
 	t.Parallel()
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 	h, err := handler.New(store)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestDedupCacheSaturationAndRecoveryOverLoopbackUDP(t *testing.T) {
 
 func TestDedupSaturationP99Loopback(t *testing.T) {
 	t.Parallel()
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 	h, err := handler.New(store)
 	if err != nil {
 		t.Fatal(err)

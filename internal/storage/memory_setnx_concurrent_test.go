@@ -11,7 +11,7 @@ func TestMemoryStore_SetNXExactlyOneConcurrentWinner(t *testing.T) {
 	t.Parallel()
 	const contenders = 32
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	start := make(chan struct{})
 	results := make(chan []byte, contenders)
 	errs := make(chan error, contenders)

@@ -9,7 +9,7 @@ import (
 func TestMemoryStore_SetTTL(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	ttl := time.Minute
 
@@ -46,7 +46,7 @@ func TestMemoryStore_SetTTL(t *testing.T) {
 func TestMemoryStore_Set_InvalidTTL(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	if err := store.Set("key", NewStringValue([]byte("original")), 0); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestMemoryStore_Set_InvalidTTL(t *testing.T) {
 func TestMemoryStore_Expire(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	if err := store.Set("key", NewStringValue([]byte("value")), 0); err != nil {
 		t.Fatalf("Set: unexpected error: %v", err)
@@ -110,7 +110,7 @@ func TestMemoryStore_Expire(t *testing.T) {
 		)
 	}
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -122,7 +122,7 @@ func TestMemoryStore_Expire(t *testing.T) {
 		)
 	}
 
-	if _, exists := store.entries["expired"]; exists {
+	if _, exists := store.shardFor("expired").entries["expired"]; exists {
 		t.Error("Expire: expired entry was not removed")
 	}
 }
@@ -130,7 +130,7 @@ func TestMemoryStore_Expire(t *testing.T) {
 func TestMemoryStore_TTL(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	if _, err := store.TTL("missing"); !errors.Is(err, ErrEntryNotFound) {
 		t.Errorf(
@@ -169,7 +169,7 @@ func TestMemoryStore_TTL(t *testing.T) {
 		t.Fatalf("TTL = %v, want (0, %v]", gotTTL, ttl)
 	}
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -181,7 +181,7 @@ func TestMemoryStore_TTL(t *testing.T) {
 		)
 	}
 
-	if _, exists := store.entries["expired"]; exists {
+	if _, exists := store.shardFor("expired").entries["expired"]; exists {
 		t.Error("TTL: expired entry was not removed")
 	}
 }
@@ -189,9 +189,9 @@ func TestMemoryStore_TTL(t *testing.T) {
 func TestMemoryStore_LazyCleanup(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -203,7 +203,7 @@ func TestMemoryStore_LazyCleanup(t *testing.T) {
 		)
 	}
 
-	if _, exists := store.entries["expired"]; exists {
+	if _, exists := store.shardFor("expired").entries["expired"]; exists {
 		t.Error("Get: expired entry was not removed")
 	}
 }
@@ -211,14 +211,14 @@ func TestMemoryStore_LazyCleanup(t *testing.T) {
 func TestMemoryStore_DeleteExpiredBatch(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
-	store.entries["expired1"] = Entry{
+	store.shardFor("expired1").entries["expired1"] = Entry{
 		Value:     NewStringValue([]byte("old1")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
 
-	store.entries["expired2"] = Entry{
+	store.shardFor("expired2").entries["expired2"] = Entry{
 		Value:     NewStringValue([]byte("old2")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -237,15 +237,15 @@ func TestMemoryStore_DeleteExpiredBatch(t *testing.T) {
 		t.Fatalf("DeleteExpiredBatch = %d, want 2", deleted)
 	}
 
-	if _, exists := store.entries["expired1"]; exists {
+	if _, exists := store.shardFor("expired1").entries["expired1"]; exists {
 		t.Error("expired1 was not deleted")
 	}
 
-	if _, exists := store.entries["expired2"]; exists {
+	if _, exists := store.shardFor("expired2").entries["expired2"]; exists {
 		t.Error("expired2 was not deleted")
 	}
 
-	if _, exists := store.entries["valid"]; !exists {
+	if _, exists := store.shardFor("valid").entries["valid"]; !exists {
 		t.Error("valid entry was unexpectedly deleted")
 	}
 

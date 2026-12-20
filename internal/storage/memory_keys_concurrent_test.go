@@ -15,7 +15,7 @@ func TestMemoryStore_KeysConcurrentAccess(t *testing.T) {
 	const iterations = 250
 	const initialKeys = 128
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	for i := 0; i < initialKeys; i++ {
 		key := fmt.Sprintf("stable:%04d", i)

@@ -9,7 +9,7 @@ import (
 
 func benchmarkStoreWithKeys(b *testing.B, count int) *MemoryStore {
 	b.Helper()
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	value := NewStringValue([]byte("benchmark-value"))
 	for i := 0; i < count; i++ {
 		key := fmt.Sprintf("key:%08d", i)
@@ -29,7 +29,7 @@ func BenchmarkMemoryStoreGetValue(b *testing.B) {
 		{name: "large", value: make([]byte, 1024)},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			store := NewMemoryStore()
+			store := NewMemoryStore(8)
 			if err := store.Set("key", NewStringValue(tc.value), 0); err != nil {
 				b.Fatal(err)
 			}
@@ -60,7 +60,7 @@ func BenchmarkMemoryStoreKeysByTableSize(b *testing.B) {
 }
 
 func BenchmarkMemoryStoreSetNXExisting(b *testing.B) {
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	if err := store.Set("existing", NewStringValue([]byte("winner")), 0); err != nil {
 		b.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func BenchmarkMemoryStoreSetNXExisting(b *testing.B) {
 }
 
 func BenchmarkMemoryStoreParallelSameKey(b *testing.B) {
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	value := NewStringValue([]byte("value"))
 	if err := store.Set("shared", value, 0); err != nil {
 		b.Fatal(err)
@@ -98,7 +98,7 @@ func BenchmarkMemoryStoreParallelSameKey(b *testing.B) {
 }
 
 func BenchmarkMemoryStoreParallelIndependentKeys(b *testing.B) {
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	value := NewStringValue([]byte("value"))
 	var sequence atomic.Uint64
 	b.ReportAllocs()
@@ -119,14 +119,13 @@ func BenchmarkMemoryStoreParallelIndependentKeys(b *testing.B) {
 }
 
 func BenchmarkMemoryStoreDeleteExpiredBatchWithReplenishment(b *testing.B) {
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	const sampleSize = 256
 	value := NewStringValue([]byte("expired"))
 	populate := func() {
-		store.mu.Lock()
-		defer store.mu.Unlock()
 		for i := 0; i < sampleSize; i++ {
-			store.entries[fmt.Sprintf("expired:%04d", i)] = Entry{
+			key := fmt.Sprintf("expired:%04d", i)
+			store.shardFor(key).entries[key] = Entry{
 				Value:     value.Clone(),
 				ExpiresAt: time.Now().Add(-time.Second),
 			}

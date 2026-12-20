@@ -14,7 +14,7 @@ func TestMemoryStoreMatchesReferenceModel(t *testing.T) {
 	const operations = 750
 
 	rng := rand.New(rand.NewSource(seed))
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	model := make(map[string][]byte)
 	keys := []string{"a", "b", "c", "binary", "empty", "shared", "z"}
 

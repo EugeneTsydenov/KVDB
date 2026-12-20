@@ -72,7 +72,7 @@ func (s *fakeStore) Keys(pattern string) ([]string, error) {
 	return append([]string(nil), s.keys...), s.keysErr
 }
 
-func (s *fakeStore) ExecuteTransaction(ops []storage.TxOperation) ([]storage.TxResult, error) {
+func (s *fakeStore) ExecuteTx(ops []storage.TxOperation) ([]storage.TxRes, error) {
 	return nil, nil
 }
 

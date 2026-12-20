@@ -12,13 +12,14 @@ import (
 
 func TestExpirationWorkerPhysicallyDeletesExpiredEntriesDuringConcurrentAccess(t *testing.T) {
 	t.Parallel()
-	store := NewMemoryStore()
-	store.mu.Lock()
-	store.entries["expired-without-read"] = Entry{
+	store := NewMemoryStore(8)
+	sh := store.shardFor("expired-without-read")
+	sh.mu.Lock()
+	sh.entries["expired-without-read"] = Entry{
 		Value:     NewStringValue([]byte("expired")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
-	store.mu.Unlock()
+	sh.mu.Unlock()
 	if err := store.Set("permanent", NewStringValue([]byte("alive")), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -52,9 +53,9 @@ func TestExpirationWorkerPhysicallyDeletesExpiredEntriesDuringConcurrentAccess(t
 	deadline := time.Now().Add(time.Second)
 	physicallyRemoved := false
 	for time.Now().Before(deadline) {
-		store.mu.RLock()
-		_, exists := store.entries["expired-without-read"]
-		store.mu.RUnlock()
+		sh.mu.RLock()
+		_, exists := sh.entries["expired-without-read"]
+		sh.mu.RUnlock()
 		if !exists {
 			physicallyRemoved = true
 			break

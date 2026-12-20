@@ -7,7 +7,7 @@ import (
 )
 
 func TestMemoryStore_ConcurrentAccess(t *testing.T) {
-	store := NewMemoryStore() // one store shared by every parallel subtest
+	store := NewMemoryStore(8) // one store shared by every parallel subtest
 
 	const workers = 16
 	const iterations = 200

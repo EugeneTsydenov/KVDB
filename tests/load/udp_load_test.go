@@ -109,7 +109,7 @@ func startLoadKVDB(t *testing.T) (string, *storage.MemoryStore, *dedup.Cache) {
 	addr := probe.LocalAddr().String()
 	_ = probe.Close()
 
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 	h, err := handler.New(store)
 	if err != nil {
 		t.Fatal(err)

@@ -44,7 +44,7 @@ func TestWorker_ConcurrentGetSetAndCleanup(t *testing.T) {
 	const workers = 12
 	const iterations = 300
 
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(8)
 
 	if err := store.Set(
 		"cleanup-seed",

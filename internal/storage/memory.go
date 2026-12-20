@@ -3,177 +3,77 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"regexp"
-	"sync"
+	"sort"
+	"sync/atomic"
 	"time"
 )
 
-var (
-	ErrEntryNotFound  = errors.New("entry not found")
-	ErrTTLInvalid     = errors.New("ttl invalid")
-	ErrKeyNoTTL       = errors.New("key has no expiration")
-	ErrInvalidPattern = errors.New("invalid pattern")
-)
+var ErrInvalidPattern = errors.New("invalid pattern")
 
-// MemoryStore is an in-memory implementation of the Storage interface.
+// MemoryStore keeps keys and values in memory across several shards.
 type MemoryStore struct {
-	mu      sync.RWMutex
-	entries map[string]Entry
+	cursor atomic.Uint64
+	shards []shard
 }
 
-// NewMemoryStore creates a new thread-safe in-memory key-value store.
-func NewMemoryStore() *MemoryStore {
+// NewMemoryStore creates an empty store with the given number of shards.
+func NewMemoryStore(shardCnt int) *MemoryStore {
+	shards := make([]shard, 0, shardCnt)
+	for range shardCnt {
+		shards = append(shards, newShard())
+	}
+
 	return &MemoryStore{
-		entries: make(map[string]Entry),
+		shards: shards,
 	}
 }
 
-// Set stores a value.
+func (s *MemoryStore) shardIndex(key string) int {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+
+	return int(h.Sum64() % uint64(len(s.shards)))
+}
+
+// shardFor uses the key's hash to pick a shard.
+func (s *MemoryStore) shardFor(key string) *shard {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+
+	index := h.Sum64() % uint64(len(s.shards))
+
+	return &s.shards[index]
+}
+
+// Set saves a value for a key.
 func (s *MemoryStore) Set(key string, v Value, ttl time.Duration) error {
-	if ttl < 0 {
-		return ErrTTLInvalid
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if ttl == 0 {
-		s.entries[key] = Entry{
-			Value: v.Clone(),
-		}
-
-		return nil
-	}
-
-	s.entries[key] = Entry{
-		Value:     v.Clone(),
-		ExpiresAt: time.Now().Add(ttl),
-	}
-
-	return nil
+	return s.shardFor(key).Set(key, v, ttl)
 }
 
-// SetNX stores a value if it doesn't exist or has expired.
+// SetNX saves a value only if the key is missing or has expired.
 func (s *MemoryStore) SetNX(key string, v Value, ttl time.Duration) (bool, error) {
-	if ttl < 0 {
-		return false, ErrTTLInvalid
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if entry, ok := s.entries[key]; ok && !entry.IsExpired(time.Now()) {
-		return false, nil
-	}
-
-	if ttl == 0 {
-		s.entries[key] = Entry{
-			Value: v.Clone(),
-		}
-
-		return true, nil
-	}
-
-	s.entries[key] = Entry{
-		Value:     v.Clone(),
-		ExpiresAt: time.Now().Add(ttl),
-	}
-
-	return true, nil
+	return s.shardFor(key).SetNX(key, v, ttl)
 }
 
-// Get retrieves a value and cleans up expired entries lazily.
+// Get returns the value for a key. If the key has expired, Get removes it.
 func (s *MemoryStore) Get(key string) (Value, error) {
-	s.mu.RLock()
-	entry, ok := s.entries[key]
-	now := time.Now()
-
-	if !ok {
-		s.mu.RUnlock()
-
-		return Value{}, ErrEntryNotFound
-	}
-
-	if !entry.IsExpired(now) {
-		val := entry.Value.Clone()
-		s.mu.RUnlock()
-
-		return val, nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if entry, exists := s.entries[key]; exists && entry.IsExpired(now) {
-		delete(s.entries, key)
-	}
-
-	return Value{}, ErrEntryNotFound
+	return s.shardFor(key).Get(key)
 }
 
-// TTL returns the remaining ttl for a key.
+// TTL returns how much time is left before the key expires.
 func (s *MemoryStore) TTL(key string) (time.Duration, error) {
-	s.mu.RLock()
-	entry, ok := s.entries[key]
-	now := time.Now()
-
-	if !ok {
-		s.mu.RUnlock()
-
-		return 0, ErrEntryNotFound
-	}
-
-	if !entry.IsExpired(now) {
-		s.mu.RUnlock()
-		if entry.ExpiresAt.IsZero() {
-			return 0, ErrKeyNoTTL
-		}
-
-		return time.Until(entry.ExpiresAt), nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if entry, exists := s.entries[key]; exists && entry.IsExpired(now) {
-		delete(s.entries, key)
-	}
-
-	return 0, ErrEntryNotFound
+	return s.shardFor(key).TTL(key)
 }
 
-// Expire sets or updates ttl for an existing key.
+// Expire sets a new expiration time for a key that has not expired.
 func (s *MemoryStore) Expire(key string, ttl time.Duration) error {
-	if ttl <= 0 {
-		return ErrTTLInvalid
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	entry, ok := s.entries[key]
-	now := time.Now()
-	if !ok {
-		return ErrEntryNotFound
-	}
-
-	if entry.IsExpired(now) {
-		delete(s.entries, key)
-
-		return ErrEntryNotFound
-	}
-
-	s.entries[key] = Entry{
-		Value:     entry.Value.Clone(),
-		ExpiresAt: now.Add(ttl),
-	}
-
-	return nil
+	return s.shardFor(key).Expire(key, ttl)
 }
 
-// Keys retrieves keys matching the regexp pattern. Returns ErrInvalidPattern if pattern is invalid.
+// Keys returns a sorted list of matching, unexpired keys from all shards.
+// It returns ErrInvalidPattern if the pattern is invalid.
 func (s *MemoryStore) Keys(pattern string) ([]string, error) {
 	regex, err := regexp.Compile(pattern)
 	if err != nil {
@@ -181,64 +81,48 @@ func (s *MemoryStore) Keys(pattern string) ([]string, error) {
 	}
 
 	now := time.Now()
+	keys := make([]string, 0)
 
-	s.mu.RLock()
-	keysSnapshot := make([]string, 0, len(s.entries))
-	for k, entry := range s.entries {
-		if !entry.IsExpired(now) {
-			keysSnapshot = append(keysSnapshot, k)
-		}
+	for i := range s.shards {
+		keys = append(keys, s.shards[i].Keys(regex, now)...)
 	}
-	s.mu.RUnlock()
 
-	keys := make([]string, 0, len(keysSnapshot))
-	for _, k := range keysSnapshot {
-		if regex.MatchString(k) {
-			keys = append(keys, k)
-		}
-	}
+	sort.Strings(keys)
 
 	return keys, nil
 }
 
-// Del removes a key.
+// Del removes a key and reports whether it was still active.
 func (s *MemoryStore) Del(key string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	entry, ok := s.entries[key]
-	if !ok {
-		return false
-	}
-
-	if entry.IsExpired(time.Now()) {
-		delete(s.entries, key)
-
-		return false
-	}
-
-	delete(s.entries, key)
-
-	return true
+	return s.shardFor(key).Del(key)
 }
 
+// DeleteExpiredBatch checks up to sampleSize entries in total across the shards.
+// Each call with a positive sampleSize starts at the next shard in rotation.
+// It returns the number of expired entries it removes.
 func (s *MemoryStore) DeleteExpiredBatch(sampleSize int) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if sampleSize <= 0 {
+		return 0
+	}
 
 	now := time.Now()
+
+	count := len(s.shards)
+	start := int(s.cursor.Add(1)-1) % count
+
+	remaining := sampleSize
 	deleted := 0
-	cnt := 0
 
-	for k, v := range s.entries {
-		if cnt >= sampleSize {
+	for offset := range count {
+		index := (start + offset) % count
+
+		checked, removed := s.shards[index].DeleteExpiredBatch(remaining, now)
+
+		remaining -= checked
+		deleted += removed
+
+		if remaining == 0 {
 			break
-		}
-		cnt++
-
-		if v.IsExpired(now) {
-			delete(s.entries, k)
-			deleted++
 		}
 	}
 

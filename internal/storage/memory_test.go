@@ -21,7 +21,7 @@ func checkValue(t *testing.T, store *MemoryStore, key, want string) {
 
 func TestMemoryStore_Set(t *testing.T) {
 	t.Parallel()
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	store.Set("key", NewStringValue([]byte("first")), 0)
 	checkValue(t, store, "key", "first")
@@ -32,7 +32,7 @@ func TestMemoryStore_Set(t *testing.T) {
 
 func TestMemoryStore_Get(t *testing.T) {
 	t.Parallel()
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	store.Set("exists", NewStringValue([]byte("value")), 0)
 	checkValue(t, store, "exists", "value")
 
@@ -40,21 +40,21 @@ func TestMemoryStore_Get(t *testing.T) {
 		t.Fatalf("Get(missing): got error %v, want ErrEntryNotFound", err)
 	}
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Minute),
 	}
 	if _, err := store.Get("expired"); !errors.Is(err, ErrEntryNotFound) {
 		t.Fatalf("Get(expired): got error %v, want ErrEntryNotFound", err)
 	}
-	if _, exists := store.entries["expired"]; exists {
+	if _, exists := store.shardFor("expired").entries["expired"]; exists {
 		t.Fatal("Get(expired): expired entry was not removed")
 	}
 }
 
 func TestMemoryStore_SetNX(t *testing.T) {
 	t.Parallel()
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	if ok, err := store.SetNX("key", NewStringValue([]byte("first")), 0); err != nil || !ok {
 		t.Fatal("SetNX on missing key returned false")
@@ -64,7 +64,7 @@ func TestMemoryStore_SetNX(t *testing.T) {
 	}
 	checkValue(t, store, "key", "first")
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Minute),
 	}
@@ -76,7 +76,7 @@ func TestMemoryStore_SetNX(t *testing.T) {
 
 func TestMemoryStore_Del(t *testing.T) {
 	t.Parallel()
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	store.Set("key", NewStringValue([]byte("value")), 0)
 
 	if ok := store.Del("key"); !ok {
@@ -123,7 +123,7 @@ func setPermanentKeyForKeysTest(
 func TestMemoryStore_Keys_MatchesPattern(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	for _, key := range []string{
 		"user:1",
@@ -135,7 +135,7 @@ func TestMemoryStore_Keys_MatchesPattern(t *testing.T) {
 		setPermanentKeyForKeysTest(t, store, key)
 	}
 
-	store.entries["user:3"] = Entry{
+	store.shardFor("user:3").entries["user:3"] = Entry{
 		Value:     NewStringValue([]byte("expired")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -154,13 +154,13 @@ func TestMemoryStore_Keys_MatchesPattern(t *testing.T) {
 func TestMemoryStore_Keys_EmptyPattern(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	setPermanentKeyForKeysTest(t, store, "")
 	setPermanentKeyForKeysTest(t, store, "alpha")
 	setPermanentKeyForKeysTest(t, store, "beta")
 
-	store.entries["expired"] = Entry{
+	store.shardFor("expired").entries["expired"] = Entry{
 		Value:     NewStringValue([]byte("old")),
 		ExpiresAt: time.Now().Add(-time.Second),
 	}
@@ -180,7 +180,7 @@ func TestMemoryStore_Keys_EmptyPattern(t *testing.T) {
 func TestMemoryStore_Keys_InvalidPattern(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	setPermanentKeyForKeysTest(t, store, "alpha")
 
 	got, err := store.Keys("[")
@@ -199,7 +199,7 @@ func TestMemoryStore_Keys_InvalidPattern(t *testing.T) {
 func TestMemoryStore_Keys_NoMatches(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 	setPermanentKeyForKeysTest(t, store, "user:1")
 	setPermanentKeyForKeysTest(t, store, "session:1")
 
@@ -216,7 +216,7 @@ func TestMemoryStore_Keys_NoMatches(t *testing.T) {
 func TestMemoryStore_Keys_EmptyStore(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStore()
+	store := NewMemoryStore(8)
 
 	got, err := store.Keys(".*")
 	if err != nil {

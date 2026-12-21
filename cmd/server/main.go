@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	"kvdb/internal/dedup"
 	"kvdb/internal/expiration"
 	"kvdb/internal/handler"
 	"kvdb/internal/server"
@@ -17,6 +16,7 @@ import (
 
 const (
 	sampleSize = 256
+	shardCnt   = 64
 	interval   = 100 * time.Millisecond
 )
 
@@ -26,22 +26,14 @@ func main() {
 		syscall.SIGINT,
 		syscall.SIGTERM,
 	)
-	store := storage.NewMemoryStore()
+	store := storage.NewMemoryStore(shardCnt)
 
 	h, err := handler.New(store)
 	if err != nil {
 		log.Fatalf("create handler: %v", err)
 	}
 
-	cache, err := dedup.NewCache(
-		dedup.DefaultTTL,
-		dedup.DefaultMaxEntries,
-	)
-	if err != nil {
-		log.Fatalf("create deduplication cache: %v", err)
-	}
-
-	srv, err := server.New(":9000", h, cache)
+	srv, err := server.New(":9000", h)
 	if err != nil {
 		log.Fatalf("create server: %v", err)
 	}
@@ -56,7 +48,7 @@ func main() {
 		workerWG.Wait()
 	}()
 
-	log.Println("KVDB UDP server listening on :9000")
+	log.Println("KVDB TCP server listening on :9000")
 
 	if err := srv.Serve(ctx); err != nil {
 		log.Printf("server stopped with error: %v", err)

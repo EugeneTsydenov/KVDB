@@ -11,7 +11,7 @@ import (
 // printResponse displays the command result.
 //
 //nolint:cyclop
-func printResponse(resp protocol.Response) error {
+func printResponse(op protocol.OpCode, resp protocol.Response) error {
 	switch resp.Status {
 	case protocol.StatusNotFound, protocol.StatusNotSet:
 		fmt.Println(resp.Status)
@@ -28,7 +28,7 @@ func printResponse(resp protocol.Response) error {
 		return fmt.Errorf("server returned %s", resp.Status)
 	}
 
-	switch resp.Header.Op {
+	switch op {
 	case protocol.OpPing:
 		fmt.Println("PONG")
 
@@ -44,7 +44,7 @@ func printResponse(resp protocol.Response) error {
 	case protocol.OpTTL:
 		fmt.Printf("(integer) %d\n", resp.TTLMs)
 
-	case protocol.OpBatch, protocol.OpTx:
+	case protocol.OpBatch:
 		printBatchResults(resp.BatchResults)
 
 	case protocol.OpKeys:
@@ -59,7 +59,7 @@ func printResponse(resp protocol.Response) error {
 		}
 
 	default:
-		return fmt.Errorf("unexpected opcode: %s", resp.Header.Op)
+		return fmt.Errorf("unexpected opcode: %s", op)
 	}
 
 	return nil

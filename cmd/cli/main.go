@@ -21,7 +21,7 @@ func run(args []string) error {
 	flags.SetOutput(os.Stderr)
 
 	addr := flags.String("addr", "127.0.0.1:9000", "KVDB server address")
-	timeout := flags.Duration("timeout", client.DefaultTimeout, "UDP request timeout")
+	timeout := flags.Duration("timeout", client.DefaultTimeout, "TCP request timeout")
 
 	flags.Usage = printUsage
 
@@ -36,7 +36,7 @@ func run(args []string) error {
 		return errors.New("command is required")
 	}
 
-	req, err := parseRequest(commandArgs)
+	packet, err := parseRequest(commandArgs)
 	if err != nil {
 		return err
 	}
@@ -47,17 +47,17 @@ func run(args []string) error {
 	}
 	defer c.Close()
 
-	resp, err := c.Do(req)
+	resp, err := c.Do(packet)
 	if err != nil {
 		return err
 	}
 
-	return printResponse(resp)
+	return printResponse(packet.Op, resp)
 }
 
 func printUsage() {
 	//nolint:dupword
-	fmt.Fprintln(os.Stderr, `KVDB UDP CLI
+	fmt.Fprintln(os.Stderr, `KVDB TCP CLI
 
 Usage:
   kvdb [options] <command> [arguments]
@@ -76,7 +76,6 @@ Commands:
   expire <key> <ttl_ms>
   keys <regexp>
   batch <command> [, <command> ...]
-  tx <command> [, <command> ...]
                      Separate commands with commas. Quote '\,' for a literal trailing comma.
 
 Examples:
@@ -85,6 +84,5 @@ Examples:
   kvdb get username
   kvdb set session abc 60000
   kvdb batch set x 1, set n 2, get x
-  kvdb tx del old:1, set new:1 Alice, get new:1
   kvdb keys "^user"`)
 }

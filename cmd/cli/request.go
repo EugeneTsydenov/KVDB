@@ -3,21 +3,18 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"kvdb/internal/protocol"
 )
 
-// parseRequest converts CLI arguments into a protocol request.
-func parseRequest(args []string) (protocol.Request, error) {
-	if len(args) != 0 {
-		switch strings.ToLower(args[0]) {
-		case "batch":
-			return parseOperations(protocol.OpBatch, args[1:])
-		case "tx":
-			return parseOperations(protocol.OpTx, args[1:])
-		}
+// parseRequest converts CLI arguments into a request packet.
+func parseRequest(args []string) (protocol.Packet, error) {
+	if len(args) != 0 && strings.EqualFold(args[0], "batch") {
+		return parseBatch(args[1:])
 	}
 
 	return parseCommand(args)
@@ -26,40 +23,40 @@ func parseRequest(args []string) (protocol.Request, error) {
 // parseCommand parses the arguments of a single database command.
 //
 //nolint:cyclop,funlen
-func parseCommand(args []string) (protocol.Request, error) {
-	var req protocol.Request
-
+func parseCommand(args []string) (protocol.Packet, error) {
 	if len(args) == 0 {
-		return req, errors.New("command is required")
+		return protocol.Packet{}, errors.New("command is required")
 	}
 
+	req := &protocol.Request{}
+	packet := protocol.Packet{Request: req}
 	command := strings.ToLower(args[0])
 	params := args[1:]
 
 	switch command {
 	case "ping":
 		if err := checkArgs(params, 0, 0); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
-		req.Header.Op = protocol.OpPing
+		packet.Op = protocol.OpPing
 
 	case "get":
 		if err := checkArgs(params, 1, 1); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
-		req.Header.Op = protocol.OpGet
+		packet.Op = protocol.OpGet
 		req.Key = []byte(params[0])
 
 	case "set", "setnx":
 		//nolint:mnd
 		if err := checkArgs(params, 2, 3); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
 
 		if command == "set" {
-			req.Header.Op = protocol.OpSet
+			packet.Op = protocol.OpSet
 		} else {
-			req.Header.Op = protocol.OpSetNX
+			packet.Op = protocol.OpSetNX
 		}
 
 		req.Key = []byte(params[0])
@@ -69,56 +66,56 @@ func parseCommand(args []string) (protocol.Request, error) {
 		if len(params) == 3 {
 			ttl, err := parseTTL(params[2])
 			if err != nil {
-				return req, err
+				return protocol.Packet{}, err
 			}
 			req.TTLMs = ttl
 		}
 
 	case "del":
 		if err := checkArgs(params, 1, 1); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
-		req.Header.Op = protocol.OpDel
+		packet.Op = protocol.OpDel
 		req.Key = []byte(params[0])
 
 	case "ttl":
 		if err := checkArgs(params, 1, 1); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
-		req.Header.Op = protocol.OpTTL
+		packet.Op = protocol.OpTTL
 		req.Key = []byte(params[0])
 
 	case "expire":
 		//nolint:mnd
 		if err := checkArgs(params, 2, 2); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
 
 		ttl, err := parseTTL(params[1])
 		if err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
 		if ttl == 0 {
-			return req, errors.New("EXPIRE requires a positive TTL")
+			return protocol.Packet{}, errors.New("EXPIRE requires a positive TTL")
 		}
 
-		req.Header.Op = protocol.OpExpire
+		packet.Op = protocol.OpExpire
 		req.Key = []byte(params[0])
 		req.TTLMs = ttl
 
 	case "keys":
 		if err := checkArgs(params, 1, 1); err != nil {
-			return req, err
+			return protocol.Packet{}, err
 		}
 
-		req.Header.Op = protocol.OpKeys
+		packet.Op = protocol.OpKeys
 		req.Pattern = params[0]
 
 	default:
-		return req, fmt.Errorf("unknown command: %s", command)
+		return protocol.Packet{}, fmt.Errorf("unknown command: %s", command)
 	}
 
-	return req, nil
+	return packet, nil
 }
 
 func checkArgs(args []string, minim, maxim int) error {
@@ -138,11 +135,9 @@ func parseTTL(value string) (uint64, error) {
 		return 0, fmt.Errorf("invalid TTL %q: %w", value, err)
 	}
 
-	if ttl > protocol.MaxTTLMs {
-		return 0, fmt.Errorf(
-			"TTL exceeds maximum %d ms",
-			protocol.MaxTTLMs,
-		)
+	const maxTTLMs = uint64(math.MaxInt64 / int64(time.Millisecond))
+	if ttl > maxTTLMs {
+		return 0, fmt.Errorf("TTL exceeds maximum %d ms", maxTTLMs)
 	}
 
 	return ttl, nil

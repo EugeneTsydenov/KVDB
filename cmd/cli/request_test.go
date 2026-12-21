@@ -11,19 +11,20 @@ func TestParseRequestValidCases(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
+		op   protocol.OpCode
 		want protocol.Request
 	}{
-		{name: "command name is case insensitive", args: []string{"PiNg"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpPing}}},
-		{name: "SET permits empty value", args: []string{"SET", "key", ""}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpSet}, Key: []byte("key"), Value: []byte{}}},
-		{name: "SET without TTL", args: []string{"set", "key", "value"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpSet}, Key: []byte("key"), Value: []byte("value")}},
-		{name: "SET zero TTL", args: []string{"set", "key", "value", "0"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpSet}, Key: []byte("key"), Value: []byte("value")}},
-		{name: "SETNX zero TTL", args: []string{"setnx", "key", "value", "0"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpSetNX}, Key: []byte("key"), Value: []byte("value")}},
-		{name: "SET max TTL", args: []string{"set", "key", "value", "9223372036854"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpSet}, Key: []byte("key"), Value: []byte("value"), TTLMs: protocol.MaxTTLMs}},
-		{name: "EXPIRE one millisecond", args: []string{"expire", "key", "1"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpExpire}, Key: []byte("key"), TTLMs: 1}},
-		{name: "KEYS empty regexp", args: []string{"keys", ""}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpKeys}, Pattern: ""}},
-		{name: "GET", args: []string{"get", "key"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpGet}, Key: []byte("key")}},
-		{name: "DEL", args: []string{"del", "key"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpDel}, Key: []byte("key")}},
-		{name: "TTL", args: []string{"ttl", "key"}, want: protocol.Request{Header: protocol.Header{Op: protocol.OpTTL}, Key: []byte("key")}},
+		{name: "command name is case insensitive", args: []string{"PiNg"}, op: protocol.OpPing, want: protocol.Request{}},
+		{name: "SET permits empty value", args: []string{"SET", "key", ""}, op: protocol.OpSet, want: protocol.Request{Key: []byte("key"), Value: []byte{}}},
+		{name: "SET without TTL", args: []string{"set", "key", "value"}, op: protocol.OpSet, want: protocol.Request{Key: []byte("key"), Value: []byte("value")}},
+		{name: "SET zero TTL", args: []string{"set", "key", "value", "0"}, op: protocol.OpSet, want: protocol.Request{Key: []byte("key"), Value: []byte("value")}},
+		{name: "SETNX zero TTL", args: []string{"setnx", "key", "value", "0"}, op: protocol.OpSetNX, want: protocol.Request{Key: []byte("key"), Value: []byte("value")}},
+		{name: "SET max TTL", args: []string{"set", "key", "value", "9223372036854"}, op: protocol.OpSet, want: protocol.Request{Key: []byte("key"), Value: []byte("value"), TTLMs: 9223372036854}},
+		{name: "EXPIRE one millisecond", args: []string{"expire", "key", "1"}, op: protocol.OpExpire, want: protocol.Request{Key: []byte("key"), TTLMs: 1}},
+		{name: "KEYS empty regexp", args: []string{"keys", ""}, op: protocol.OpKeys, want: protocol.Request{Pattern: ""}},
+		{name: "GET", args: []string{"get", "key"}, op: protocol.OpGet, want: protocol.Request{Key: []byte("key")}},
+		{name: "DEL", args: []string{"del", "key"}, op: protocol.OpDel, want: protocol.Request{Key: []byte("key")}},
+		{name: "TTL", args: []string{"ttl", "key"}, op: protocol.OpTTL, want: protocol.Request{Key: []byte("key")}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,9 +32,13 @@ func TestParseRequestValidCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseRequest(%q): %v", tc.args, err)
 			}
-			if got.Header != tc.want.Header || string(got.Key) != string(tc.want.Key) ||
-				string(got.Value) != string(tc.want.Value) || got.TTLMs != tc.want.TTLMs || got.Pattern != tc.want.Pattern {
-				t.Fatalf("parseRequest(%q) = %#v, want %#v", tc.args, got, tc.want)
+			if got.Op != tc.op || got.Request == nil {
+				t.Fatalf("parseRequest(%q) returned packet %#v, want request for %s", tc.args, got, tc.op)
+			}
+			req := got.Request
+			if string(req.Key) != string(tc.want.Key) || string(req.Value) != string(tc.want.Value) ||
+				req.TTLMs != tc.want.TTLMs || req.Pattern != tc.want.Pattern {
+				t.Fatalf("parseRequest(%q) returned body %#v, want %#v", tc.args, *req, tc.want)
 			}
 		})
 	}
@@ -49,7 +54,7 @@ func TestParseTTLBoundariesAndInvalidValues(t *testing.T) {
 	}{
 		{name: "zero", input: "0", want: 0},
 		{name: "one", input: "1", want: 1},
-		{name: "maximum", input: "9223372036854", want: protocol.MaxTTLMs},
+		{name: "maximum", input: "9223372036854", want: 9223372036854},
 		{name: "maximum plus one", input: "9223372036855", wantErr: true},
 		{name: "uint64 overflow", input: "18446744073709551616", wantErr: true},
 		{name: "negative", input: "-1", wantErr: true},
@@ -122,7 +127,7 @@ func TestCheckArgsBounds(t *testing.T) {
 func TestParseTTLDoesNotOverflowAtUint64Boundary(t *testing.T) {
 	t.Parallel()
 	if _, err := parseTTL("18446744073709551615"); err == nil {
-		t.Fatal("ParseUint max value must be rejected because it exceeds MaxTTLMs")
+		t.Fatal("ParseUint max value must be rejected because it exceeds the maximum TTL")
 	}
 	if _, err := parseTTL("18446744073709551616"); err == nil {
 		t.Fatal("uint64 overflow must be rejected")

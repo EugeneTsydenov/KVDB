@@ -20,6 +20,49 @@ func parseRequest(args []string) (protocol.Packet, error) {
 	return parseCommand(args)
 }
 
+// splitCommandLine separates arguments on whitespace outside single or double quotes.
+func splitCommandLine(line string) ([]string, error) {
+	var args []string
+	var arg strings.Builder
+	var quote byte
+	inArg := false
+	for i := range len(line) {
+		ch := line[i]
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			} else {
+				arg.WriteByte(ch)
+			}
+
+			continue
+		}
+
+		switch ch {
+		case '\'', '"':
+			quote = ch
+			inArg = true
+		case ' ', '\t', '\r':
+			if inArg {
+				args = append(args, arg.String())
+				arg.Reset()
+				inArg = false
+			}
+		default:
+			arg.WriteByte(ch)
+			inArg = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unterminated quoted argument")
+	}
+	if inArg {
+		args = append(args, arg.String())
+	}
+
+	return args, nil
+}
+
 // parseCommand parses the arguments of a single database command.
 //
 //nolint:cyclop,funlen
@@ -34,11 +77,20 @@ func parseCommand(args []string) (protocol.Packet, error) {
 	params := args[1:]
 
 	switch command {
-	case "ping":
+	case "ping", "multi", "exec", "discard":
 		if err := checkArgs(params, 0, 0); err != nil {
 			return protocol.Packet{}, err
 		}
-		packet.Op = protocol.OpPing
+		switch command {
+		case "ping":
+			packet.Op = protocol.OpPing
+		case "multi":
+			packet.Op = protocol.OpMulti
+		case "exec":
+			packet.Op = protocol.OpExec
+		case "discard":
+			packet.Op = protocol.OpDiscard
+		}
 
 	case "get":
 		if err := checkArgs(params, 1, 1); err != nil {

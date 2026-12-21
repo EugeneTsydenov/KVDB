@@ -15,6 +15,7 @@ import (
 
 type Handler interface {
 	Handle(packet protocol.Packet) protocol.Response
+	ExecuteTransaction(queue []protocol.Packet) protocol.Response
 }
 
 type Server struct {
@@ -106,6 +107,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		_ = conn.Close()
 	}()
 
+	tx := TxSession{}
 	for {
 		data, err := protocol.ReadFrame(conn)
 		if err != nil {
@@ -127,7 +129,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 			continue
 		}
 
-		response := s.handlePacket(packet)
+		response := s.handlePacket(packet, &tx)
 		data, err = protocol.Encode(&pb.Packet{
 			RequestId: packet.GetRequestId(),
 			Op:        packet.GetOp(),
@@ -148,16 +150,65 @@ func (s *Server) handleConnection(conn net.Conn) {
 	}
 }
 
-func (s *Server) handlePacket(packet *pb.Packet) *pb.Response {
-	if err := protocol.ValidatePacket(packet); err != nil {
-		return errorResponse(err)
-	}
-	if packet.GetRequest() == nil {
+//nolint:cyclop
+func (s *Server) handlePacket(packet *pb.Packet, tx *TxSession) *pb.Response {
+	if _, ok := packet.GetBody().(*pb.Packet_Request); !ok {
 		return errorResponse(protocol.ErrBadRequest)
 	}
+
+	// ValidatePacket reports unknown opcodes, which map to OpUnspecified here.
+	op, _ := protocol.OpCodeFromPb(packet.GetOp())
+	if err := protocol.ValidatePacket(packet); err != nil {
+		if tx.Active && op != protocol.OpExec && op != protocol.OpDiscard {
+			tx.Dirty = true
+		}
+
+		return errorResponse(err)
+	}
+
 	requestPacket, err := protocol.PacketFromPb(packet)
 	if err != nil {
 		return errorResponse(err)
+	}
+
+	switch op {
+	case protocol.OpMulti:
+		if err := tx.Multi(); err != nil {
+			return errorResponse(err)
+		}
+
+		return &pb.Response{Status: protocol.StatusOK.ToPbStatus()}
+	case protocol.OpDiscard:
+		if err := tx.Discard(); err != nil {
+			return errorResponse(err)
+		}
+
+		return &pb.Response{Status: protocol.StatusOK.ToPbStatus()}
+	case protocol.OpExec:
+		if !tx.Active {
+			return errorResponse(protocol.ErrInvalidArgument)
+		}
+		if tx.Dirty {
+			tx.Reset()
+
+			return &pb.Response{
+				Status:  protocol.StatusExecAbort.ToPbStatus(),
+				Message: "transaction aborted due to previous errors",
+			}
+		}
+
+		response := s.h.ExecuteTransaction(tx.Queue)
+		tx.Reset()
+
+		return response.ToPbResponse()
+	}
+
+	if tx.Active {
+		if err := tx.Enqueue(requestPacket); err != nil {
+			return errorResponse(err)
+		}
+
+		return &pb.Response{Status: protocol.StatusQueued.ToPbStatus()}
 	}
 
 	return s.h.Handle(requestPacket).ToPbResponse()

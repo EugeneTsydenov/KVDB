@@ -13,7 +13,7 @@ import (
 //nolint:cyclop
 func printResponse(op protocol.OpCode, resp protocol.Response) error {
 	switch resp.Status {
-	case protocol.StatusNotFound, protocol.StatusNotSet:
+	case protocol.StatusNotFound, protocol.StatusNotSet, protocol.StatusQueued:
 		fmt.Println(resp.Status)
 
 		return nil
@@ -21,6 +21,9 @@ func printResponse(op protocol.OpCode, resp protocol.Response) error {
 	case protocol.StatusOK:
 
 	default:
+		if resp.Status == protocol.StatusExecAbort && resp.Message == "" {
+			resp.Message = protocol.ErrExecAbort.Error()
+		}
 		if resp.Message != "" {
 			return fmt.Errorf("%s: %s", resp.Status, resp.Message)
 		}
@@ -32,7 +35,7 @@ func printResponse(op protocol.OpCode, resp protocol.Response) error {
 	case protocol.OpPing:
 		fmt.Println("PONG")
 
-	case protocol.OpSet, protocol.OpSetNX, protocol.OpExpire:
+	case protocol.OpSet, protocol.OpSetNX, protocol.OpExpire, protocol.OpMulti, protocol.OpDiscard:
 		fmt.Println("OK")
 
 	case protocol.OpGet:
@@ -44,8 +47,8 @@ func printResponse(op protocol.OpCode, resp protocol.Response) error {
 	case protocol.OpTTL:
 		fmt.Printf("(integer) %d\n", resp.TTLMs)
 
-	case protocol.OpBatch:
-		printBatchResults(resp.BatchResults)
+	case protocol.OpBatch, protocol.OpExec:
+		printBatchResults(resp.BatchResults, op == protocol.OpBatch)
 
 	case protocol.OpKeys:
 		if len(resp.Keys) == 0 {

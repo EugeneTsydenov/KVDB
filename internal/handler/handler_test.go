@@ -72,6 +72,11 @@ func (s *fakeStore) Keys(pattern string) ([]string, error) {
 	return append([]string(nil), s.keys...), s.keysErr
 }
 
+func (s *fakeStore) ExecuteTx(_ []storage.TxOperation) ([]storage.TxRes, error) {
+	s.calls = append(s.calls, storeCall{name: "ExecuteTx"})
+	return nil, errors.New("unexpected ExecuteTx call")
+}
+
 func requestPacket(op protocol.OpCode, req protocol.Request) protocol.Packet {
 	return protocol.Packet{Op: op, RequestID: 42, Request: &req}
 }

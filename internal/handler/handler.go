@@ -17,6 +17,7 @@ type Store interface {
 	TTL(key string) (time.Duration, error)
 	Expire(key string, ttl time.Duration) error
 	Keys(pattern string) ([]string, error)
+	ExecuteTx(ops []storage.TxOperation) ([]storage.TxRes, error)
 }
 
 var _ Store = (*storage.MemoryStore)(nil)
@@ -172,7 +173,8 @@ func statusOfStorageError(err error) protocol.Status {
 		return protocol.StatusNotFound
 
 	case errors.Is(err, storage.ErrTTLInvalid),
-		errors.Is(err, storage.ErrInvalidPattern):
+		errors.Is(err, storage.ErrInvalidPattern),
+		errors.Is(err, storage.ErrInvalidOperation):
 		return protocol.StatusInvalidArgument
 
 	default:

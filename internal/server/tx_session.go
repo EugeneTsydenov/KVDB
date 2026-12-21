@@ -23,6 +23,7 @@ func (tx *TxSession) Multi() error {
 	return nil
 }
 
+// Enqueue adds a validated request to the active transaction.
 func (tx *TxSession) Enqueue(packet protocol.Packet) error {
 	if !tx.Active {
 		return protocol.ErrInvalidArgument
@@ -43,12 +44,6 @@ func (tx *TxSession) Enqueue(packet protocol.Packet) error {
 		tx.Dirty = true
 
 		return protocol.ErrBadRequest
-	}
-
-	if err := protocol.ValidateRequest(packet.Op, packet.Request.ToPbRequest()); err != nil {
-		tx.Dirty = true
-
-		return err
 	}
 
 	if len(tx.Queue) >= maxTxQueueSize {

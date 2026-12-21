@@ -15,7 +15,8 @@ func parseBatch(args []string) (protocol.Packet, error) {
 		if err != nil {
 			return protocol.Packet{}, fmt.Errorf("batch item %d: %w", i+1, err)
 		}
-		if command.Op == protocol.OpKeys || command.Op == protocol.OpPing {
+		switch command.Op {
+		case protocol.OpKeys, protocol.OpPing, protocol.OpMulti, protocol.OpExec, protocol.OpDiscard:
 			return protocol.Packet{}, fmt.Errorf("batch item %d: %s is not supported in BATCH", i+1, command.Op)
 		}
 
@@ -57,9 +58,12 @@ func splitBatchArgs(args []string) [][]string {
 	return append(commands, command)
 }
 
-func printBatchResults(results []protocol.BatchResult) {
+func printBatchResults(results []protocol.BatchResult, showOp bool) {
 	for i, result := range results {
-		fmt.Printf("%d) %s ", i+1, result.Op)
+		fmt.Printf("%d) ", i+1)
+		if showOp {
+			fmt.Printf("%s ", result.Op)
+		}
 		if err := printResponse(result.Op, protocol.Response{
 			Status:  result.Status,
 			Value:   result.Value,

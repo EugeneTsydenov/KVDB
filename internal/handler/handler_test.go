@@ -72,12 +72,8 @@ func (s *fakeStore) Keys(pattern string) ([]string, error) {
 	return append([]string(nil), s.keys...), s.keysErr
 }
 
-func (s *fakeStore) ExecuteTx(ops []storage.TxOperation) ([]storage.TxRes, error) {
-	return nil, nil
-}
-
-func requestHeader(op protocol.OpCode) protocol.Header {
-	return protocol.Header{Op: op, ClientID: 41, RequestID: 42, Sequence: 43}
+func requestPacket(op protocol.OpCode, req protocol.Request) protocol.Packet {
+	return protocol.Packet{Op: op, RequestID: 42, Request: &req}
 }
 
 func TestNewRejectsNilStore(t *testing.T) {
@@ -95,32 +91,30 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		req        protocol.Request
+		packet     protocol.Packet
 		configure  func(*fakeStore)
 		wantStatus protocol.Status
 		wantValue  []byte
 		wantTTL    int64
 		wantDel    uint64
-		wantKeys   []string
+		wantKeys   [][]byte
 		wantMsg    string
 		wantCalls  []storeCall
 	}{
 		{
 			name:       "PING never touches Store",
-			req:        protocol.Request{Header: requestHeader(protocol.OpPing)},
+			packet:     requestPacket(protocol.OpPing, protocol.Request{}),
 			wantStatus: protocol.StatusOK,
 		},
 		{
-			name: "unknown operation maps to UNKNOWN_OPCODE without Store access",
-			req: protocol.Request{
-				Header: protocol.Header{Op: protocol.OpCode(99), ClientID: 41, RequestID: 42, Sequence: 43},
-			},
+			name:       "unknown operation maps to UNKNOWN_OPCODE without Store access",
+			packet:     requestPacket(protocol.OpCode(99), protocol.Request{}),
 			wantStatus: protocol.StatusUnknownOpCode,
 			wantMsg:    protocol.ErrUnknownOpcode.Error(),
 		},
 		{
 			name:       "GET preserves binary response value",
-			req:        protocol.Request{Header: requestHeader(protocol.OpGet), Key: []byte("binary:key")},
+			packet:     requestPacket(protocol.OpGet, protocol.Request{Key: []byte("binary:key")}),
 			configure:  func(s *fakeStore) { s.getValue = storage.NewStringValue(binaryValue) },
 			wantStatus: protocol.StatusOK,
 			wantValue:  binaryValue,
@@ -128,37 +122,35 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name: "SET passes the original binary value and converts TTL milliseconds",
-			req: protocol.Request{
-				Header: requestHeader(protocol.OpSet),
-				Key:    []byte("k"),
-				Value:  binaryValue,
-				TTLMs:  37,
-			},
+			packet: requestPacket(protocol.OpSet, protocol.Request{
+				Key:   []byte("k"),
+				Value: binaryValue,
+				TTLMs: 37,
+			}),
 			wantStatus: protocol.StatusOK,
 			wantCalls:  []storeCall{{name: "Set", key: "k", value: binaryValue, ttl: 37 * time.Millisecond}},
 		},
 		{
 			name:       "SETNX false maps to NOT_SET",
-			req:        protocol.Request{Header: requestHeader(protocol.OpSetNX), Key: []byte("k"), Value: binaryValue},
+			packet:     requestPacket(protocol.OpSetNX, protocol.Request{Key: []byte("k"), Value: binaryValue}),
 			configure:  func(s *fakeStore) { s.setNX = false },
 			wantStatus: protocol.StatusNotSet,
 			wantCalls:  []storeCall{{name: "SetNX", key: "k", value: binaryValue}},
 		},
 		{
 			name: "SETNX true maps to OK",
-			req: protocol.Request{
-				Header: requestHeader(protocol.OpSetNX),
-				Key:    []byte("k"),
-				Value:  binaryValue,
-				TTLMs:  2,
-			},
+			packet: requestPacket(protocol.OpSetNX, protocol.Request{
+				Key:   []byte("k"),
+				Value: binaryValue,
+				TTLMs: 2,
+			}),
 			configure:  func(s *fakeStore) { s.setNX = true },
 			wantStatus: protocol.StatusOK,
 			wantCalls:  []storeCall{{name: "SetNX", key: "k", value: binaryValue, ttl: 2 * time.Millisecond}},
 		},
 		{
 			name:       "DEL deleted",
-			req:        protocol.Request{Header: requestHeader(protocol.OpDel), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpDel, protocol.Request{Key: []byte("k")}),
 			configure:  func(s *fakeStore) { s.del = true },
 			wantStatus: protocol.StatusOK,
 			wantDel:    1,
@@ -166,14 +158,14 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "DEL missing",
-			req:        protocol.Request{Header: requestHeader(protocol.OpDel), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpDel, protocol.Request{Key: []byte("k")}),
 			wantStatus: protocol.StatusOK,
 			wantDel:    0,
 			wantCalls:  []storeCall{{name: "Del", key: "k"}},
 		},
 		{
 			name:       "TTL without expiration is minus one",
-			req:        protocol.Request{Header: requestHeader(protocol.OpTTL), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpTTL, protocol.Request{Key: []byte("k")}),
 			configure:  func(s *fakeStore) { s.ttlErr = storage.ErrKeyNoTTL },
 			wantStatus: protocol.StatusOK,
 			wantTTL:    -1,
@@ -181,7 +173,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "TTL positive remainder below one millisecond rounds to zero",
-			req:        protocol.Request{Header: requestHeader(protocol.OpTTL), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpTTL, protocol.Request{Key: []byte("k")}),
 			configure:  func(s *fakeStore) { s.ttl = 999 * time.Microsecond },
 			wantStatus: protocol.StatusOK,
 			wantTTL:    0,
@@ -189,7 +181,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "TTL rounds positive remainder down",
-			req:        protocol.Request{Header: requestHeader(protocol.OpTTL), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpTTL, protocol.Request{Key: []byte("k")}),
 			configure:  func(s *fakeStore) { s.ttl = 2*time.Millisecond + 999*time.Microsecond },
 			wantStatus: protocol.StatusOK,
 			wantTTL:    2,
@@ -197,21 +189,21 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "KEYS forwards pattern and returns keys",
-			req:        protocol.Request{Header: requestHeader(protocol.OpKeys), Pattern: `^user:`},
+			packet:     requestPacket(protocol.OpKeys, protocol.Request{Pattern: `^user:`}),
 			configure:  func(s *fakeStore) { s.keys = []string{"user:2", "user:1"} },
 			wantStatus: protocol.StatusOK,
-			wantKeys:   []string{"user:2", "user:1"},
+			wantKeys:   [][]byte{[]byte("user:2"), []byte("user:1")},
 			wantCalls:  []storeCall{{name: "Keys", pattern: `^user:`}},
 		},
 		{
 			name:       "EXPIRE converts TTL milliseconds",
-			req:        protocol.Request{Header: requestHeader(protocol.OpExpire), Key: []byte("k"), TTLMs: 12},
+			packet:     requestPacket(protocol.OpExpire, protocol.Request{Key: []byte("k"), TTLMs: 12}),
 			wantStatus: protocol.StatusOK,
 			wantCalls:  []storeCall{{name: "Expire", key: "k", ttl: 12 * time.Millisecond}},
 		},
 		{
 			name:       "GET wrapped not found has empty Message",
-			req:        protocol.Request{Header: requestHeader(protocol.OpGet), Key: []byte("missing")},
+			packet:     requestPacket(protocol.OpGet, protocol.Request{Key: []byte("missing")}),
 			configure:  func(s *fakeStore) { s.getErr = notFound },
 			wantStatus: protocol.StatusNotFound,
 			wantMsg:    "",
@@ -219,7 +211,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "TTL wrapped not found has empty Message",
-			req:        protocol.Request{Header: requestHeader(protocol.OpTTL), Key: []byte("missing")},
+			packet:     requestPacket(protocol.OpTTL, protocol.Request{Key: []byte("missing")}),
 			configure:  func(s *fakeStore) { s.ttlErr = notFound },
 			wantStatus: protocol.StatusNotFound,
 			wantMsg:    "",
@@ -227,7 +219,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "EXPIRE wrapped not found has empty Message",
-			req:        protocol.Request{Header: requestHeader(protocol.OpExpire), Key: []byte("missing"), TTLMs: 1},
+			packet:     requestPacket(protocol.OpExpire, protocol.Request{Key: []byte("missing"), TTLMs: 1}),
 			configure:  func(s *fakeStore) { s.expireErr = notFound },
 			wantStatus: protocol.StatusNotFound,
 			wantMsg:    "",
@@ -235,7 +227,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "invalid pattern maps to INVALID_ARGUMENT",
-			req:        protocol.Request{Header: requestHeader(protocol.OpKeys), Pattern: "["},
+			packet:     requestPacket(protocol.OpKeys, protocol.Request{Pattern: "["}),
 			configure:  func(s *fakeStore) { s.keysErr = storage.ErrInvalidPattern },
 			wantStatus: protocol.StatusInvalidArgument,
 			wantMsg:    protocol.StatusInvalidArgument.String(),
@@ -243,7 +235,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "invalid TTL maps to INVALID_ARGUMENT",
-			req:        protocol.Request{Header: requestHeader(protocol.OpSet), Key: []byte("k"), Value: []byte("v")},
+			packet:     requestPacket(protocol.OpSet, protocol.Request{Key: []byte("k"), Value: []byte("v")}),
 			configure:  func(s *fakeStore) { s.setErr = storage.ErrTTLInvalid },
 			wantStatus: protocol.StatusInvalidArgument,
 			wantMsg:    protocol.StatusInvalidArgument.String(),
@@ -251,7 +243,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 		},
 		{
 			name:       "unexpected storage error maps to INTERNAL_ERROR",
-			req:        protocol.Request{Header: requestHeader(protocol.OpGet), Key: []byte("k")},
+			packet:     requestPacket(protocol.OpGet, protocol.Request{Key: []byte("k")}),
 			configure:  func(s *fakeStore) { s.getErr = errors.New("disk exploded") },
 			wantStatus: protocol.StatusInternalError,
 			wantMsg:    protocol.StatusInternalError.String(),
@@ -270,10 +262,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resp := h.Handle(tc.req)
-			if resp.Header != tc.req.Header {
-				t.Errorf("Header = %#v, want %#v", resp.Header, tc.req.Header)
-			}
+			resp := h.Handle(tc.packet)
 			if resp.Status != tc.wantStatus {
 				t.Errorf("Status = %s, want %s", resp.Status, tc.wantStatus)
 			}
@@ -286,7 +275,7 @@ func TestHandleCommandsAndExactStoreCalls(t *testing.T) {
 			if resp.Deleted != tc.wantDel {
 				t.Errorf("Deleted = %d, want %d", resp.Deleted, tc.wantDel)
 			}
-			if !slices.Equal(resp.Keys, tc.wantKeys) {
+			if !slices.EqualFunc(resp.Keys, tc.wantKeys, bytes.Equal) {
 				t.Errorf("Keys = %#v, want %#v", resp.Keys, tc.wantKeys)
 			}
 			if resp.Message != tc.wantMsg {
@@ -306,7 +295,7 @@ func TestHandleUnknownOperationDoesNotTouchStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp := h.Handle(protocol.Request{Header: requestHeader(protocol.OpCode(99))})
+	resp := h.Handle(requestPacket(protocol.OpCode(99), protocol.Request{}))
 	if resp.Status != protocol.StatusUnknownOpCode || resp.Message == "" {
 		t.Fatalf("unknown op response = %#v, want UNKNOWN_OPCODE with Message", resp)
 	}

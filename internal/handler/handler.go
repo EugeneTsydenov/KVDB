@@ -17,7 +17,6 @@ type Store interface {
 	TTL(key string) (time.Duration, error)
 	Expire(key string, ttl time.Duration) error
 	Keys(pattern string) ([]string, error)
-	ExecuteTransaction(ops []storage.TxOperation) ([]storage.TxResult, error)
 }
 
 var _ Store = (*storage.MemoryStore)(nil)
@@ -36,27 +35,34 @@ func New(store Store) (*Handler, error) {
 }
 
 // Handle dispatches the request to the appropriate storage operation.
-func (h *Handler) Handle(req protocol.Request) protocol.Response {
-	switch req.Header.Op {
+func (h *Handler) Handle(packet protocol.Packet) protocol.Response {
+	if packet.Request == nil || packet.Response != nil {
+		return protocol.Response{
+			Status:  protocol.StatusBadRequest,
+			Message: protocol.ErrBadRequest.Error(),
+		}
+	}
+
+	switch packet.Op {
 	case protocol.OpBatch:
-		return h.handleBatch(req)
-	case protocol.OpTx:
-		return h.handleTx(req)
+		return h.handleBatch(packet.Request)
+	case protocol.OpMulti, protocol.OpExec, protocol.OpDiscard:
+		return protocol.Response{
+			Status:  protocol.StatusInvalidArgument,
+			Message: "transaction command is not supported",
+		}
 	default:
-		return h.handleCommand(req)
+		return h.handleCommand(packet.Op, packet.Request)
 	}
 }
 
-func (h *Handler) handleBatch(req protocol.Request) protocol.Response {
+func (h *Handler) handleBatch(req *protocol.Request) protocol.Response {
 	results := make([]protocol.BatchResult, len(req.BatchItems))
 	for i, item := range req.BatchItems {
-		header := req.Header
-		header.Op = item.Op
-		resp := h.handleCommand(protocol.Request{
-			Header: header,
-			Key:    item.Key,
-			Value:  item.Value,
-			TTLMs:  item.TTLMs,
+		resp := h.handleCommand(item.Op, &protocol.Request{
+			Key:   item.Key,
+			Value: item.Value,
+			TTLMs: item.TTLMs,
 		})
 		results[i] = protocol.BatchResult{
 			Op:      item.Op,
@@ -69,7 +75,6 @@ func (h *Handler) handleBatch(req protocol.Request) protocol.Response {
 	}
 
 	return protocol.Response{
-		Header:       req.Header,
 		Status:       protocol.StatusOK,
 		BatchResults: results,
 	}
@@ -78,18 +83,15 @@ func (h *Handler) handleBatch(req protocol.Request) protocol.Response {
 // handleCommand runs a single storage command.
 //
 //nolint:cyclop,funlen
-func (h *Handler) handleCommand(req protocol.Request) protocol.Response {
-	resp := protocol.Response{
-		Header: req.Header,
-		Status: protocol.StatusOK,
-	}
+func (h *Handler) handleCommand(op protocol.OpCode, req *protocol.Request) protocol.Response {
+	resp := protocol.Response{Status: protocol.StatusOK}
 
 	key := string(req.Key)
 	ttl := time.Duration(req.TTLMs) * time.Millisecond
 
 	var err error
 
-	switch req.Header.Op {
+	switch op {
 	case protocol.OpPing:
 		// No storage operation required.
 
@@ -137,7 +139,14 @@ func (h *Handler) handleCommand(req protocol.Request) protocol.Response {
 		err = h.store.Expire(key, ttl)
 
 	case protocol.OpKeys:
-		resp.Keys, err = h.store.Keys(req.Pattern)
+		var keys []string
+		keys, err = h.store.Keys(req.Pattern)
+		if err == nil && len(keys) != 0 {
+			resp.Keys = make([][]byte, len(keys))
+			for i, key := range keys {
+				resp.Keys[i] = []byte(key)
+			}
+		}
 
 	default:
 		resp.Status = protocol.StatusUnknownOpCode

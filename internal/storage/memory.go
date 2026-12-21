@@ -12,6 +12,8 @@ import (
 
 var ErrInvalidPattern = errors.New("invalid pattern")
 
+const defaultShardCnt = 16
+
 // MemoryStore keeps keys and values in memory across several shards.
 type MemoryStore struct {
 	cursor atomic.Uint64
@@ -20,6 +22,10 @@ type MemoryStore struct {
 
 // NewMemoryStore creates an empty store with the given number of shards.
 func NewMemoryStore(shardCnt int) *MemoryStore {
+	if shardCnt <= 0 {
+		shardCnt = defaultShardCnt
+	}
+
 	shards := make([]shard, 0, shardCnt)
 	for range shardCnt {
 		shards = append(shards, newShard())

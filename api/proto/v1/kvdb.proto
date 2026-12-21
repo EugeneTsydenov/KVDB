@@ -1,3 +1,4 @@
+
 syntax = "proto3";
 
 package kvdb.v1;
@@ -16,7 +17,10 @@ enum Operation {
   OPERATION_EXPIRE = 7;
   OPERATION_KEYS = 8;
   OPERATION_BATCH = 9;
-  OPERATION_TX = 10;
+
+  OPERATION_MULTI = 11;
+  OPERATION_EXEC = 12;
+  OPERATION_DISCARD = 13;
 }
 
 // Status describes the result of a command.
@@ -25,6 +29,7 @@ enum Status {
   STATUS_OK = 1;
   STATUS_NOT_FOUND = 2;
   STATUS_NOT_SET = 3;
+  STATUS_QUEUED = 4;
 
   STATUS_BAD_REQUEST = 16;
   STATUS_UNKNOWN_OPCODE = 17;
@@ -33,31 +38,28 @@ enum Status {
   STATUS_INVALID_ARGUMENT = 20;
   STATUS_REQUEST_CONFLICT = 21;
   STATUS_SERVER_BUSY = 22;
+  STATUS_EXECABORT = 23;
 
   STATUS_INTERNAL_ERROR = 127;
 }
 
-// Packet is one complete UDP message.
+// Packet is one Protobuf message transported over TCP.
 //
-// Exactly one body variant must be present.
-// The serialized Packet must not exceed 1400 bytes.
+// Wire format:
+// [4-byte big-endian length][serialized Packet]
+//
+// Each TCP connection represents one client session.
 message Packet {
-  // KVDB protocol version. Current version: 1.
+  // Protocol version.
   uint32 version = 1;
 
-  // Identifies the client session.
-  uint64 client_id = 2;
-
-  // Identifies one logical request.
+  // Correlates a request with its response.
   uint64 request_id = 3;
-
-  // Order of requests within the client session.
-  uint32 sequence = 4;
 
   // Database operation.
   Operation op = 5;
 
-  // Message type is determined by the active oneof field.
+  // Exactly one body variant must be present.
   oneof body {
     Request request = 10;
     Response response = 11;
@@ -83,12 +85,16 @@ message Request {
   uint64 cursor = 5;
   uint32 limit = 6;
 
-  // BATCH or TX operations in execution order. Contains 1 to 16 items.
+  // Operations for BATCH, in execution order.
   repeated BatchItem batch_items = 7;
+
+  // MULTI, EXEC and DISCARD have no arguments.
 }
 
 // Response contains the result of command execution.
 message Response {
+  // QUEUED means the command was added to the MULTI queue.
+  // EXECABORT means the transaction was rejected before execution.
   Status status = 1;
 
   // GET result.
@@ -107,14 +113,13 @@ message Response {
   // Error description.
   string message = 6;
 
-  // Results of a BATCH or TX response with status OK, in request order.
+  // Results of BATCH or EXEC in command order.
   repeated BatchResult batch_results = 7;
 }
 
-// BatchItem contains the arguments for one operation within a BATCH or TX request.
+// BatchItem describes one operation inside BATCH.
 message BatchItem {
-  // PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
-  // TX accepts the same operations except PING.
+  // PING, GET, SET, SETNX, DEL, TTL or EXPIRE.
   Operation op = 1;
 
   // GET, SET, SETNX, DEL, TTL, EXPIRE.
@@ -128,22 +133,23 @@ message BatchItem {
   uint64 ttl_ms = 4;
 }
 
-// BatchResult contains the result for the operation at the corresponding index.
+// BatchResult describes one operation result.
 message BatchResult {
+  // Result status.
   Status status = 1;
 
   // GET result.
   bytes value = 2;
 
-  // TTL result. -1 means the key has no expiration.
+  // TTL result. -1 means no expiration.
   sint64 ttl_ms = 3;
 
   // DEL result: 0 or 1.
   uint64 deleted = 4;
 
-  // Error description, at most 32 bytes.
+  // Error description.
   string message = 5;
 
-  // Operation of the request item at the same index.
+  // Operation corresponding to this result.
   Operation op = 6;
 }

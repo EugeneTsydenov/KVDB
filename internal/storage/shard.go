@@ -43,6 +43,7 @@ func (s *shard) setNX(key string, v Value, ttl time.Duration, now time.Time) boo
 	}
 
 	s.set(key, v, ttl, now)
+
 	return true
 }
 
@@ -76,6 +77,7 @@ func (s *shard) expire(key string, ttl time.Duration, now time.Time) error {
 
 	if entry.IsExpired(now) {
 		delete(s.entries, key)
+
 		return ErrEntryNotFound
 	}
 
@@ -92,6 +94,7 @@ func (s *shard) del(key string, now time.Time) bool {
 	}
 
 	delete(s.entries, key)
+
 	return !entry.IsExpired(now)
 }
 
@@ -105,6 +108,7 @@ func (s *shard) Set(key string, v Value, ttl time.Duration) error {
 	defer s.mu.Unlock()
 
 	s.set(key, v, ttl, time.Now())
+
 	return nil
 }
 
@@ -226,25 +230,30 @@ func (s *shard) DeleteExpiredBatch(
 }
 
 // executeTxOperation runs one transaction operation under the caller's write lock.
+//
+//nolint:cyclop
 func (s *shard) executeTxOperation(op TxOperation) TxRes {
 	now := time.Now()
 
 	switch op.Op {
 	case TxGet:
 		value, err := s.get(op.Key, now)
-		if err == ErrEntryNotFound {
+		if errors.Is(err, ErrEntryNotFound) {
 			if entry, ok := s.entries[op.Key]; ok && entry.IsExpired(now) {
 				delete(s.entries, op.Key)
 			}
 		}
+
 		return TxRes{Value: value, Err: err}
 
 	case TxSet:
 		s.set(op.Key, op.Value, op.TTL, now)
+
 		return TxRes{}
 
 	case TxSetNX:
 		created := s.setNX(op.Key, op.Value, op.TTL, now)
+
 		return TxRes{Created: created}
 
 	case TxDel:
@@ -252,15 +261,17 @@ func (s *shard) executeTxOperation(op TxOperation) TxRes {
 		if deleted {
 			return TxRes{Deleted: 1}
 		}
+
 		return TxRes{}
 
 	case TxTTL:
 		remaining, err := s.ttl(op.Key, now)
-		if err == ErrEntryNotFound {
+		if errors.Is(err, ErrEntryNotFound) {
 			if entry, ok := s.entries[op.Key]; ok && entry.IsExpired(now) {
 				delete(s.entries, op.Key)
 			}
 		}
+
 		return TxRes{TTL: remaining, Err: err}
 
 	case TxExpire:

@@ -2,7 +2,7 @@ package protocol
 
 import "kvdb/internal/protocol/pb"
 
-func validatePacket(packet *pb.Packet) error {
+func ValidatePacket(packet *pb.Packet) error {
 	if packet == nil || packet.GetRequestId() == 0 {
 		return ErrBadRequest
 	}

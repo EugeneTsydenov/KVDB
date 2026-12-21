@@ -4,216 +4,185 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"sync"
 
-	"kvdb/internal/dedup"
 	"kvdb/internal/protocol"
+	"kvdb/internal/protocol/pb"
 )
 
 type Handler interface {
-	Handle(req protocol.Request) protocol.Response
-}
-
-type Deduplicator interface {
-	Register(
-		header protocol.Header,
-		request []byte,
-	) (dedup.Result, []byte, error)
-
-	Complete(
-		header protocol.Header,
-		response []byte,
-	) error
+	Handle(packet protocol.Packet) protocol.Response
 }
 
 type Server struct {
-	conn      *net.UDPConn
-	h         Handler
-	dedup     Deduplicator
+	listener net.Listener
+	h        Handler
+
+	mu        sync.Mutex
+	conns     map[net.Conn]struct{}
+	closed    bool
+	wg        sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
 }
 
-func New(addr string, h Handler, d Deduplicator) (*Server, error) {
+func New(addr string, h Handler) (*Server, error) {
 	if h == nil {
 		return nil, errors.New("handler must not be nil")
 	}
-	if d == nil {
-		return nil, errors.New("deduplicator must not be nil")
-	}
 
-	uAddr, err := net.ResolveUDPAddr("udp", addr)
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("resolve UDP address: %w", err)
-	}
-
-	conn, err := net.ListenUDP("udp", uAddr)
-	if err != nil {
-		return nil, fmt.Errorf("listen UDP: %w", err)
+		return nil, fmt.Errorf("listen TCP: %w", err)
 	}
 
 	return &Server{
-		conn:  conn,
-		h:     h,
-		dedup: d,
+		listener: listener,
+		h:        h,
+		conns:    make(map[net.Conn]struct{}),
 	}, nil
 }
 
-// Serve receives UDP requests and sends responses.
-//
-//nolint:cyclop
+// Serve accepts TCP connections until the context is canceled or the server is closed.
 func (s *Server) Serve(ctx context.Context) error {
-	done := make(chan struct{})
-	defer close(done)
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
 
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = s.Close()
-		case <-done:
-		}
+		return nil
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+
+	stop := context.AfterFunc(ctx, func() {
+		_ = s.Close()
+	})
+	defer stop()
+	defer func() {
+		// Release the accept loop before Close waits for it.
+		s.wg.Done()
+		_ = s.Close()
 	}()
 
-	buf := make([]byte, protocol.MaxPacketSize+1)
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+
+			return fmt.Errorf("accept TCP connection: %w", err)
+		}
+
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			_ = conn.Close()
+
+			return nil
+		}
+		s.conns[conn] = struct{}{}
+		s.wg.Add(1)
+		s.mu.Unlock()
+
+		go func() {
+			defer s.wg.Done()
+			defer func() {
+				s.mu.Lock()
+				delete(s.conns, conn)
+				s.mu.Unlock()
+			}()
+
+			s.handleConnection(conn)
+		}()
+	}
+}
+
+func (s *Server) handleConnection(conn net.Conn) {
+	defer func() {
+		_ = conn.Close()
+	}()
 
 	for {
-		n, clientAddr, err := s.conn.ReadFromUDP(buf)
+		data, err := protocol.ReadFrame(conn)
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
+			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				log.Printf("read TCP frame: %v", err)
 			}
 
-			return fmt.Errorf("read UDP: %w", err)
+			return
 		}
 
-		if n == 0 || n > protocol.MaxPacketSize {
-			log.Printf("invalid UDP packet length: %d", n)
-
-			continue
-		}
-
-		resp, err := s.handlePacket(buf[:n])
+		packet, err := protocol.Decode(data)
 		if err != nil {
-			log.Printf("handle packet: %v", err)
+			log.Printf("decode TCP packet: %v", err)
 
 			continue
 		}
-
-		if resp == nil {
+		// A zero request ID cannot correlate an error response.
+		if packet.GetRequestId() == 0 {
 			continue
 		}
 
-		n, err = s.conn.WriteToUDP(resp, clientAddr)
+		response := s.handlePacket(packet)
+		data, err = protocol.Encode(&pb.Packet{
+			RequestId: packet.GetRequestId(),
+			Op:        packet.GetOp(),
+			Body:      &pb.Packet_Response{Response: response},
+		})
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
+			log.Printf("encode TCP response: %v", err)
+
+			return
+		}
+		if err := protocol.WriteFrame(conn, data); err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				log.Printf("write TCP frame: %v", err)
 			}
 
-			log.Printf("write UDP: %v", err)
-
-			continue
-		}
-
-		if n != len(resp) {
-			log.Printf("short UDP write: %d of %d bytes", n, len(resp))
+			return
 		}
 	}
 }
 
-// handlePacket validates and deduplicates a request before execution.
-//
-//nolint:cyclop
-func (s *Server) handlePacket(packet []byte) ([]byte, error) {
-	req, err := protocol.DecodeRequest(packet)
+func (s *Server) handlePacket(packet *pb.Packet) *pb.Response {
+	if err := protocol.ValidatePacket(packet); err != nil {
+		return errorResponse(err)
+	}
+	if packet.GetRequest() == nil {
+		return errorResponse(protocol.ErrBadRequest)
+	}
+	requestPacket, err := protocol.PacketFromPb(packet)
 	if err != nil {
-		return handleDecodeError(packet, err)
+		return errorResponse(err)
 	}
 
-	result, cached, err := s.dedup.Register(req.Header, packet)
-	if err != nil {
-		if errors.Is(err, dedup.ErrCacheFull) {
-			return encodeError(req.Header, protocol.StatusServerBusy, "deduplication cache full")
-		}
-
-		return nil, fmt.Errorf("register request: %w", err)
-	}
-
-	switch result {
-	case dedup.Completed:
-		return cached, nil
-
-	case dedup.InFlight:
-		return nil, nil
-
-	case dedup.Conflict:
-		return encodeError(req.Header, protocol.StatusRequestConflict, "request ID conflict")
-
-	case dedup.New:
-		// The request can be executed.
-
-	default:
-		return nil, fmt.Errorf("unknown deduplication result: %d", result)
-	}
-
-	response := s.h.Handle(req)
-
-	// The response must reference the original request.
-	response.Header = req.Header
-
-	resp, err := protocol.EncodeResponse(response)
-	if err != nil {
-		log.Printf("encode response: %v", err)
-
-		resp, err = encodeError(req.Header, protocol.StatusInternalError, "internal server error")
-		if err != nil {
-			return nil, fmt.Errorf("encode internal error response: %w", err)
-		}
-	}
-
-	// Cache the response before sending it over UDP.
-	if err := s.dedup.Complete(req.Header, resp); err != nil {
-		return nil, fmt.Errorf("complete request: %w", err)
-	}
-
-	return resp, nil
+	return s.h.Handle(requestPacket).ToPbResponse()
 }
 
-// encodeError creates a protocol error response with a required message.
-func encodeError(
-	header protocol.Header,
-	status protocol.Status,
-	message string,
-) ([]byte, error) {
-	return protocol.EncodeResponse(protocol.Response{
-		Header:  header,
-		Status:  status,
-		Message: message,
-	})
+func errorResponse(err error) *pb.Response {
+	return &pb.Response{
+		Status:  protocol.StatusOf(err).ToPbStatus(),
+		Message: err.Error(),
+	}
 }
 
-// handleDecodeError converts recoverable protocol errors into responses.
-func handleDecodeError(packet []byte, decodeErr error) ([]byte, error) {
-	if !protocol.ShouldReply(decodeErr) {
-		return nil, nil
-	}
-
-	header, err := protocol.DecodeHeader(packet)
-	if err != nil {
-		return nil, nil
-	}
-
-	return encodeError(header, protocol.StatusOf(decodeErr), decodeErr.Error())
-}
-
-// Close releases the server's UDP socket.
+// Close stops accepting connections, closes active connections and waits for them to exit.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
-		if s.conn != nil {
-			s.closeErr = s.conn.Close()
+		s.mu.Lock()
+		s.closed = true
+		s.closeErr = s.listener.Close()
+		for conn := range s.conns {
+			_ = conn.Close()
 		}
+		s.mu.Unlock()
 	})
+
+	s.wg.Wait()
 
 	return s.closeErr
 }

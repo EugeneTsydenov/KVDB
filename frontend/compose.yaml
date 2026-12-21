@@ -1,0 +1,7 @@
+services:
+  kvdb-insight:
+    build: .
+    container_name: kvdb-insight
+    ports:
+      - "8088:80"
+    restart: unless-stopped

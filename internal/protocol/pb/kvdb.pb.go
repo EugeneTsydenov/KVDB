@@ -35,7 +35,9 @@ const (
 	Operation_OPERATION_EXPIRE      Operation = 7
 	Operation_OPERATION_KEYS        Operation = 8
 	Operation_OPERATION_BATCH       Operation = 9
-	Operation_OPERATION_TX          Operation = 10
+	Operation_OPERATION_MULTI       Operation = 11
+	Operation_OPERATION_EXEC        Operation = 12
+	Operation_OPERATION_DISCARD     Operation = 13
 )
 
 // Enum value maps for Operation.
@@ -51,7 +53,9 @@ var (
 		7:  "OPERATION_EXPIRE",
 		8:  "OPERATION_KEYS",
 		9:  "OPERATION_BATCH",
-		10: "OPERATION_TX",
+		11: "OPERATION_MULTI",
+		12: "OPERATION_EXEC",
+		13: "OPERATION_DISCARD",
 	}
 	Operation_value = map[string]int32{
 		"OPERATION_UNSPECIFIED": 0,
@@ -64,7 +68,9 @@ var (
 		"OPERATION_EXPIRE":      7,
 		"OPERATION_KEYS":        8,
 		"OPERATION_BATCH":       9,
-		"OPERATION_TX":          10,
+		"OPERATION_MULTI":       11,
+		"OPERATION_EXEC":        12,
+		"OPERATION_DISCARD":     13,
 	}
 )
 
@@ -99,18 +105,19 @@ func (Operation) EnumDescriptor() ([]byte, []int) {
 type Status int32
 
 const (
-	Status_STATUS_UNSPECIFIED         Status = 0
-	Status_STATUS_OK                  Status = 1
-	Status_STATUS_NOT_FOUND           Status = 2
-	Status_STATUS_NOT_SET             Status = 3
-	Status_STATUS_BAD_REQUEST         Status = 16
-	Status_STATUS_UNKNOWN_OPCODE      Status = 17
-	Status_STATUS_UNSUPPORTED_VERSION Status = 18
-	Status_STATUS_TOO_LARGE           Status = 19
-	Status_STATUS_INVALID_ARGUMENT    Status = 20
-	Status_STATUS_REQUEST_CONFLICT    Status = 21
-	Status_STATUS_SERVER_BUSY         Status = 22
-	Status_STATUS_INTERNAL_ERROR      Status = 127
+	Status_STATUS_UNSPECIFIED      Status = 0
+	Status_STATUS_OK               Status = 1
+	Status_STATUS_NOT_FOUND        Status = 2
+	Status_STATUS_NOT_SET          Status = 3
+	Status_STATUS_QUEUED           Status = 4
+	Status_STATUS_BAD_REQUEST      Status = 16
+	Status_STATUS_UNKNOWN_OPCODE   Status = 17
+	Status_STATUS_TOO_LARGE        Status = 19
+	Status_STATUS_INVALID_ARGUMENT Status = 20
+	Status_STATUS_REQUEST_CONFLICT Status = 21
+	Status_STATUS_SERVER_BUSY      Status = 22
+	Status_STATUS_EXECABORT        Status = 23
+	Status_STATUS_INTERNAL_ERROR   Status = 127
 )
 
 // Enum value maps for Status.
@@ -120,28 +127,30 @@ var (
 		1:   "STATUS_OK",
 		2:   "STATUS_NOT_FOUND",
 		3:   "STATUS_NOT_SET",
+		4:   "STATUS_QUEUED",
 		16:  "STATUS_BAD_REQUEST",
 		17:  "STATUS_UNKNOWN_OPCODE",
-		18:  "STATUS_UNSUPPORTED_VERSION",
 		19:  "STATUS_TOO_LARGE",
 		20:  "STATUS_INVALID_ARGUMENT",
 		21:  "STATUS_REQUEST_CONFLICT",
 		22:  "STATUS_SERVER_BUSY",
+		23:  "STATUS_EXECABORT",
 		127: "STATUS_INTERNAL_ERROR",
 	}
 	Status_value = map[string]int32{
-		"STATUS_UNSPECIFIED":         0,
-		"STATUS_OK":                  1,
-		"STATUS_NOT_FOUND":           2,
-		"STATUS_NOT_SET":             3,
-		"STATUS_BAD_REQUEST":         16,
-		"STATUS_UNKNOWN_OPCODE":      17,
-		"STATUS_UNSUPPORTED_VERSION": 18,
-		"STATUS_TOO_LARGE":           19,
-		"STATUS_INVALID_ARGUMENT":    20,
-		"STATUS_REQUEST_CONFLICT":    21,
-		"STATUS_SERVER_BUSY":         22,
-		"STATUS_INTERNAL_ERROR":      127,
+		"STATUS_UNSPECIFIED":      0,
+		"STATUS_OK":               1,
+		"STATUS_NOT_FOUND":        2,
+		"STATUS_NOT_SET":          3,
+		"STATUS_QUEUED":           4,
+		"STATUS_BAD_REQUEST":      16,
+		"STATUS_UNKNOWN_OPCODE":   17,
+		"STATUS_TOO_LARGE":        19,
+		"STATUS_INVALID_ARGUMENT": 20,
+		"STATUS_REQUEST_CONFLICT": 21,
+		"STATUS_SERVER_BUSY":      22,
+		"STATUS_EXECABORT":        23,
+		"STATUS_INTERNAL_ERROR":   127,
 	}
 )
 
@@ -172,23 +181,21 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 	return file_kvdb_proto_rawDescGZIP(), []int{1}
 }
 
-// Packet is one complete UDP message.
+// Packet is one Protobuf message transported over TCP.
 //
-// Exactly one body variant must be present.
-// The serialized Packet must not exceed 1400 bytes.
+// Wire format:
+// [4-byte big-endian length][serialized Packet]
+//
+// Each TCP connection represents one client session.
 type Packet struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// KVDB protocol version. Current version: 1.
+	// Protocol version.
 	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	// Identifies the client session.
-	ClientId uint64 `protobuf:"varint,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	// Identifies one logical request.
+	// Correlates a request with its response.
 	RequestId uint64 `protobuf:"varint,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	// Order of requests within the client session.
-	Sequence uint32 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	// Database operation.
 	Op Operation `protobuf:"varint,5,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
-	// Message type is determined by the active oneof field.
+	// Exactly one body variant must be present.
 	//
 	// Types that are valid to be assigned to Body:
 	//
@@ -236,23 +243,9 @@ func (x *Packet) GetVersion() uint32 {
 	return 0
 }
 
-func (x *Packet) GetClientId() uint64 {
-	if x != nil {
-		return x.ClientId
-	}
-	return 0
-}
-
 func (x *Packet) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
-	}
-	return 0
-}
-
-func (x *Packet) GetSequence() uint32 {
-	if x != nil {
-		return x.Sequence
 	}
 	return 0
 }
@@ -320,7 +313,7 @@ type Request struct {
 	// Reserved for future KEYS pagination.
 	Cursor uint64 `protobuf:"varint,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	Limit  uint32 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
-	// BATCH or TX operations in execution order. Contains 1 to 16 items.
+	// Operations for BATCH, in execution order.
 	BatchItems    []*BatchItem `protobuf:"bytes,7,rep,name=batch_items,json=batchItems,proto3" json:"batch_items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -407,8 +400,10 @@ func (x *Request) GetBatchItems() []*BatchItem {
 
 // Response contains the result of command execution.
 type Response struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Status Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=kvdb.v1.Status" json:"status,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// QUEUED means the command was added to the MULTI queue.
+	// EXECABORT means the transaction was rejected before execution.
+	Status Status `protobuf:"varint,1,opt,name=status,proto3,enum=kvdb.v1.Status" json:"status,omitempty"`
 	// GET result.
 	Value []byte `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
 	// TTL result.
@@ -420,7 +415,7 @@ type Response struct {
 	Keys [][]byte `protobuf:"bytes,5,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Error description.
 	Message string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
-	// Results of a BATCH or TX response with status OK, in request order.
+	// Results of BATCH or EXEC in command order.
 	BatchResults  []*BatchResult `protobuf:"bytes,7,rep,name=batch_results,json=batchResults,proto3" json:"batch_results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -505,11 +500,10 @@ func (x *Response) GetBatchResults() []*BatchResult {
 	return nil
 }
 
-// BatchItem contains the arguments for one operation within a BATCH or TX request.
+// BatchItem describes one operation inside BATCH.
 type BatchItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// PING, GET, SET, SETNX, DEL, TTL, or EXPIRE.
-	// TX accepts only SET or DEL.
+	// PING, GET, SET, SETNX, DEL, TTL or EXPIRE.
 	Op Operation `protobuf:"varint,1,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
 	// GET, SET, SETNX, DEL, TTL, EXPIRE.
 	Key []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
@@ -580,19 +574,20 @@ func (x *BatchItem) GetTtlMs() uint64 {
 	return 0
 }
 
-// BatchResult contains the result for the operation at the corresponding index.
+// BatchResult describes one operation result.
 type BatchResult struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Status Status                 `protobuf:"varint,1,opt,name=status,proto3,enum=kvdb.v1.Status" json:"status,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Result status.
+	Status Status `protobuf:"varint,1,opt,name=status,proto3,enum=kvdb.v1.Status" json:"status,omitempty"`
 	// GET result.
 	Value []byte `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	// TTL result. -1 means the key has no expiration.
+	// TTL result. -1 means no expiration.
 	TtlMs int64 `protobuf:"zigzag64,3,opt,name=ttl_ms,json=ttlMs,proto3" json:"ttl_ms,omitempty"`
 	// DEL result: 0 or 1.
 	Deleted uint64 `protobuf:"varint,4,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	// Error description, at most 32 bytes.
+	// Error description.
 	Message string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
-	// Operation of the request item at the same index.
+	// Operation corresponding to this result.
 	Op            Operation `protobuf:"varint,6,opt,name=op,proto3,enum=kvdb.v1.Operation" json:"op,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -675,13 +670,11 @@ var File_kvdb_proto protoreflect.FileDescriptor
 const file_kvdb_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"kvdb.proto\x12\akvdb.v1\"\x85\x02\n" +
+	"kvdb.proto\x12\akvdb.v1\"\xcc\x01\n" +
 	"\x06Packet\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\x04R\bclientId\x12\x1d\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x03 \x01(\x04R\trequestId\x12\x1a\n" +
-	"\bsequence\x18\x04 \x01(\rR\bsequence\x12\"\n" +
+	"request_id\x18\x03 \x01(\x04R\trequestId\x12\"\n" +
 	"\x02op\x18\x05 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op\x12,\n" +
 	"\arequest\x18\n" +
 	" \x01(\v2\x10.kvdb.v1.RequestH\x00R\arequest\x12/\n" +
@@ -715,7 +708,7 @@ const file_kvdb_proto_rawDesc = "" +
 	"\x06ttl_ms\x18\x03 \x01(\x12R\x05ttlMs\x12\x18\n" +
 	"\adeleted\x18\x04 \x01(\x04R\adeleted\x12\x18\n" +
 	"\amessage\x18\x05 \x01(\tR\amessage\x12\"\n" +
-	"\x02op\x18\x06 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op*\xec\x01\n" +
+	"\x02op\x18\x06 \x01(\x0e2\x12.kvdb.v1.OperationR\x02op*\x9a\x02\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOPERATION_PING\x10\x01\x12\x11\n" +
@@ -726,21 +719,23 @@ const file_kvdb_proto_rawDesc = "" +
 	"\rOPERATION_TTL\x10\x06\x12\x14\n" +
 	"\x10OPERATION_EXPIRE\x10\a\x12\x12\n" +
 	"\x0eOPERATION_KEYS\x10\b\x12\x13\n" +
-	"\x0fOPERATION_BATCH\x10\t\x12\x10\n" +
-	"\fOPERATION_TX\x10\n" +
-	"*\xaf\x02\n" +
+	"\x0fOPERATION_BATCH\x10\t\x12\x13\n" +
+	"\x0fOPERATION_MULTI\x10\v\x12\x12\n" +
+	"\x0eOPERATION_EXEC\x10\f\x12\x15\n" +
+	"\x11OPERATION_DISCARD\x10\r*\xb8\x02\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTATUS_OK\x10\x01\x12\x14\n" +
 	"\x10STATUS_NOT_FOUND\x10\x02\x12\x12\n" +
-	"\x0eSTATUS_NOT_SET\x10\x03\x12\x16\n" +
+	"\x0eSTATUS_NOT_SET\x10\x03\x12\x11\n" +
+	"\rSTATUS_QUEUED\x10\x04\x12\x16\n" +
 	"\x12STATUS_BAD_REQUEST\x10\x10\x12\x19\n" +
-	"\x15STATUS_UNKNOWN_OPCODE\x10\x11\x12\x1e\n" +
-	"\x1aSTATUS_UNSUPPORTED_VERSION\x10\x12\x12\x14\n" +
+	"\x15STATUS_UNKNOWN_OPCODE\x10\x11\x12\x14\n" +
 	"\x10STATUS_TOO_LARGE\x10\x13\x12\x1b\n" +
 	"\x17STATUS_INVALID_ARGUMENT\x10\x14\x12\x1b\n" +
 	"\x17STATUS_REQUEST_CONFLICT\x10\x15\x12\x16\n" +
-	"\x12STATUS_SERVER_BUSY\x10\x16\x12\x19\n" +
+	"\x12STATUS_SERVER_BUSY\x10\x16\x12\x14\n" +
+	"\x10STATUS_EXECABORT\x10\x17\x12\x19\n" +
 	"\x15STATUS_INTERNAL_ERROR\x10\x7fB\x1eZ\x1ckvdb/internal/protocol/pb;pbb\x06proto3"
 
 var (

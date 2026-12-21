@@ -72,8 +72,6 @@ tasks:
 
   proto:generate:
     desc: "Сгенерировать Go-код из Protobuf"
-    deps:
-      - proto:lint
     cmds:
       - buf generate
 

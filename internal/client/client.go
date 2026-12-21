@@ -66,9 +66,6 @@ func (c *Client) Do(packet protocol.Packet) (protocol.Response, error) {
 	if err != nil {
 		return protocol.Response{}, err
 	}
-	if err := protocol.ValidatePacket(wirePacket); err != nil {
-		return protocol.Response{}, err
-	}
 	data, err := protocol.Encode(wirePacket)
 	if err != nil {
 		return protocol.Response{}, fmt.Errorf("encode request: %w", err)

@@ -3,10 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"kvdb/internal/protocol"
 )
@@ -14,6 +12,10 @@ import (
 // parseRequest converts CLI arguments into a request packet.
 func parseRequest(args []string) (protocol.Packet, error) {
 	if len(args) != 0 && strings.EqualFold(args[0], "batch") {
+		if len(args) == 1 {
+			return protocol.Packet{Op: protocol.OpBatch, Request: &protocol.Request{}}, nil
+		}
+
 		return parseBatch(args[1:])
 	}
 
@@ -92,23 +94,34 @@ func parseCommand(args []string) (protocol.Packet, error) {
 			packet.Op = protocol.OpDiscard
 		}
 
-	case "get":
-		if err := checkArgs(params, 1, 1); err != nil {
+	case "get", "del", "ttl":
+		if err := checkArgs(params, 0, 1); err != nil {
 			return protocol.Packet{}, err
 		}
-		packet.Op = protocol.OpGet
-		req.Key = []byte(params[0])
+		switch command {
+		case "get":
+			packet.Op = protocol.OpGet
+		case "del":
+			packet.Op = protocol.OpDel
+		case "ttl":
+			packet.Op = protocol.OpTTL
+		}
+		if len(params) != 0 {
+			req.Key = []byte(params[0])
+		}
 
 	case "set", "setnx":
-		//nolint:mnd
-		if err := checkArgs(params, 2, 3); err != nil {
-			return protocol.Packet{}, err
-		}
-
 		if command == "set" {
 			packet.Op = protocol.OpSet
 		} else {
 			packet.Op = protocol.OpSetNX
+		}
+		if len(params) == 0 {
+			return packet, nil
+		}
+		//nolint:mnd
+		if err := checkArgs(params, 2, 3); err != nil {
+			return protocol.Packet{}, err
 		}
 
 		req.Key = []byte(params[0])
@@ -123,37 +136,24 @@ func parseCommand(args []string) (protocol.Packet, error) {
 			req.TTLMs = ttl
 		}
 
-	case "del":
-		if err := checkArgs(params, 1, 1); err != nil {
-			return protocol.Packet{}, err
-		}
-		packet.Op = protocol.OpDel
-		req.Key = []byte(params[0])
-
-	case "ttl":
-		if err := checkArgs(params, 1, 1); err != nil {
-			return protocol.Packet{}, err
-		}
-		packet.Op = protocol.OpTTL
-		req.Key = []byte(params[0])
-
 	case "expire":
 		//nolint:mnd
-		if err := checkArgs(params, 2, 2); err != nil {
+		if err := checkArgs(params, 0, 2); err != nil {
 			return protocol.Packet{}, err
-		}
-
-		ttl, err := parseTTL(params[1])
-		if err != nil {
-			return protocol.Packet{}, err
-		}
-		if ttl == 0 {
-			return protocol.Packet{}, errors.New("EXPIRE requires a positive TTL")
 		}
 
 		packet.Op = protocol.OpExpire
-		req.Key = []byte(params[0])
-		req.TTLMs = ttl
+		if len(params) != 0 {
+			req.Key = []byte(params[0])
+		}
+		//nolint:mnd
+		if len(params) == 2 {
+			ttl, err := parseTTL(params[1])
+			if err != nil {
+				return protocol.Packet{}, err
+			}
+			req.TTLMs = ttl
+		}
 
 	case "keys":
 		if err := checkArgs(params, 1, 1); err != nil {
@@ -185,11 +185,6 @@ func parseTTL(value string) (uint64, error) {
 	ttl, err := strconv.ParseUint(value, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("invalid TTL %q: %w", value, err)
-	}
-
-	const maxTTLMs = uint64(math.MaxInt64 / int64(time.Millisecond))
-	if ttl > maxTTLMs {
-		return 0, fmt.Errorf("TTL exceeds maximum %d ms", maxTTLMs)
 	}
 
 	return ttl, nil

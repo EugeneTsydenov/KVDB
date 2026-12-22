@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
+	"net/http"
 	"os/signal"
 	"sync"
 	"syscall"
@@ -21,6 +23,11 @@ const (
 )
 
 func main() {
+	// Discard the handlers registered by net/http/pprof during import.
+	http.DefaultServeMux = http.NewServeMux()
+	enablePprof := flag.Bool("pprof", false, "Enable HTTP profiling on 127.0.0.1:6060")
+	flag.Parse()
+
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		syscall.SIGINT,
@@ -39,12 +46,23 @@ func main() {
 	}
 	defer srv.Close()
 
+	var stopPprof func()
+	if *enablePprof {
+		stopPprof, err = startPprof()
+		if err != nil {
+			log.Printf("start pprof: %v", err)
+		}
+	}
+
 	worker := expiration.NewWorker(store, sampleSize, interval)
 	var workerWG sync.WaitGroup
 	workerWG.Add(1)
 	go worker.Start(ctx, &workerWG)
 	defer func() {
 		stop()
+		if stopPprof != nil {
+			stopPprof()
+		}
 		workerWG.Wait()
 	}()
 

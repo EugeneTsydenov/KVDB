@@ -20,15 +20,18 @@ const (
 	defaultClients   = 10
 	defaultRequests  = 100_000
 	defaultReadRatio = 80
+	uniform          = "uniform"
+	hotspot          = "hotspot"
 	maxKeys          = 1024
 	percent          = 100
 )
 
 type config struct {
-	addr      string
-	clients   int
-	requests  int
-	readRatio int
+	addr         string
+	clients      int
+	requests     int
+	readRatio    int
+	distribution string
 }
 
 type workerResult struct {
@@ -44,6 +47,7 @@ func main() {
 	flag.IntVar(&cfg.clients, "clients", defaultClients, "Number of parallel clients")
 	flag.IntVar(&cfg.requests, "requests", defaultRequests, "Total number of requests")
 	flag.IntVar(&cfg.readRatio, "read-ratio", defaultReadRatio, "Percentage of GET requests (0–100)")
+	flag.StringVar(&cfg.distribution, "distribution", uniform, "Key distribution (uniform or hotspot)")
 	flag.Parse()
 
 	if flag.NArg() != 0 {
@@ -72,6 +76,8 @@ func (cfg config) validate() error {
 		return errors.New("-requests must be positive")
 	case cfg.readRatio < 0 || cfg.readRatio > percent:
 		return errors.New("-read-ratio must be between 0 and 100")
+	case cfg.distribution != uniform && cfg.distribution != hotspot:
+		return fmt.Errorf("invalid -distribution %q: expected %s or %s", cfg.distribution, uniform, hotspot)
 	default:
 		return nil
 	}
@@ -79,7 +85,11 @@ func (cfg config) validate() error {
 
 func run(cfg config) error {
 	value := []byte("benchmark-value")
-	keys, err := prepareKeys(cfg.addr, min(cfg.requests, maxKeys), value)
+	keyCount := min(cfg.requests, maxKeys)
+	if cfg.distribution == hotspot {
+		keyCount = 1
+	}
+	keys, err := prepareKeys(cfg.addr, keyCount, value)
 	if err != nil {
 		return err
 	}
@@ -125,6 +135,8 @@ func run(cfg config) error {
 	finished.Wait()
 	elapsed := time.Since(begin)
 
+	//nolint:forbidigo
+	fmt.Printf("Distribution: %s\n", cfg.distribution)
 	printResults(cfg.requests, results, elapsed)
 
 	return nil

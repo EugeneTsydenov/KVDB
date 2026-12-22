@@ -67,7 +67,7 @@ func splitCommandLine(line string) ([]string, error) {
 
 // parseCommand parses the arguments of a single database command.
 //
-//nolint:cyclop,funlen
+//nolint:cyclop,funlen,gocognit
 func parseCommand(args []string) (protocol.Packet, error) {
 	if len(args) == 0 {
 		return protocol.Packet{}, errors.New("command is required")

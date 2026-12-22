@@ -68,9 +68,11 @@ func run(args []string) error {
 	return runCommand(c, packet)
 }
 
+const maxBuff = 4 << 20
+
 func runSession(c *client.Client) error {
 	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(nil, 4<<20)
+	scanner.Buffer(nil, maxBuff)
 
 	for scanner.Scan() {
 		args, err := splitCommandLine(scanner.Text())

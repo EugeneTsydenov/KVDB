@@ -17,7 +17,8 @@ func parseBatch(args []string) (protocol.Packet, error) {
 		}
 		switch command.Op {
 		case protocol.OpKeys, protocol.OpPing, protocol.OpMulti, protocol.OpExec, protocol.OpDiscard:
-			return protocol.Packet{}, fmt.Errorf("batch item %d: %s is not supported in BATCH", i+1, command.Op)
+			return protocol.Packet{},
+				fmt.Errorf("batch item %d: %s is not supported in BATCH", i+1, command.Op)
 		}
 
 		items[i] = protocol.BatchItem{

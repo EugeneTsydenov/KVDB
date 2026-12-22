@@ -25,10 +25,6 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 
 	data := make([]byte, size)
 	if _, err := io.ReadFull(r, data); err != nil {
-		if err == io.EOF {
-			return nil, io.ErrUnexpectedEOF
-		}
-
 		return nil, err
 	}
 

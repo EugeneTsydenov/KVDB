@@ -65,6 +65,6 @@ jobs:
             --name kvdb \
             --restart unless-stopped \
             --memory=1g \
-            -p 127.0.0.1:6379:6379 \
+            -p 127.0.0.1:6379:9000 \
             ghcr.io/eugenetsydenov/kvdb:latest
           EOF

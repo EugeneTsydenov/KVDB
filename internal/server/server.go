@@ -130,6 +130,14 @@ func (s *Server) handleConnection(conn net.Conn) {
 		}
 
 		response := s.handlePacket(packet, &tx)
+		log.Printf(
+			"client=%s request_id=%d op=%s status=%s",
+			conn.RemoteAddr(),
+			packet.GetRequestId(),
+			packet.GetOp(),
+			response.GetStatus(),
+		)
+
 		data, err = protocol.Encode(&pb.Packet{
 			RequestId: packet.GetRequestId(),
 			Op:        packet.GetOp(),

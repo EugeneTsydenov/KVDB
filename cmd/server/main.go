@@ -26,6 +26,10 @@ func main() {
 	// Discard the handlers registered by net/http/pprof during import.
 	http.DefaultServeMux = http.NewServeMux()
 	enablePprof := flag.Bool("pprof", false, "Enable HTTP profiling on 127.0.0.1:6060")
+	maxConnections := flag.Int("max-connections",
+		server.DefaultMaxConnections,
+		"Maximum TCP connections")
+	idleTimeout := flag.Duration("idle-timeout", server.DefaultIdleTimeout, "Time allowed to read the next request")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(
@@ -40,7 +44,10 @@ func main() {
 		log.Fatalf("create handler: %v", err)
 	}
 
-	srv, err := server.New(":9000", h)
+	srv, err := server.NewWithConfig(":9000", h, server.Config{
+		MaxConnections: *maxConnections,
+		IdleTimeout:    *idleTimeout,
+	})
 	if err != nil {
 		log.Fatalf("create server: %v", err)
 	}

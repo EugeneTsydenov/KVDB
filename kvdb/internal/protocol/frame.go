@@ -28,6 +28,7 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 		if err == io.EOF {
 			return nil, io.ErrUnexpectedEOF
 		}
+
 		return nil, err
 	}
 

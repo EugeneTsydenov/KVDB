@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/binary"
 	"io"
+	"net"
 )
 
 const maxFrameSize = 4 << 20
@@ -32,20 +33,54 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 
 // WriteFrame writes a length-prefixed payload.
 func WriteFrame(w io.Writer, data []byte) error {
-	if len(data) == 0 {
-		return ErrBadRequest
-	}
-	if len(data) > maxFrameSize {
-		return ErrTooLarge
+	header, err := frameHeader(len(data))
+	if err != nil {
+		return err
 	}
 
-	var header [4]byte
-	binary.BigEndian.PutUint32(header[:], uint32(len(data)))
 	if err := writeFull(w, header[:]); err != nil {
 		return err
 	}
 
 	return writeFull(w, data)
+}
+
+// WriteFrameBuffers writes a length-prefixed payload using vectored I/O when supported.
+func WriteFrameBuffers(w io.Writer, data []byte) error {
+	conn, ok := w.(*net.TCPConn)
+	if !ok {
+		return WriteFrame(w, data)
+	}
+
+	header, err := frameHeader(len(data))
+	if err != nil {
+		return err
+	}
+
+	buffers := net.Buffers{header[:], data}
+	n, err := buffers.WriteTo(conn)
+	if err != nil {
+		return err
+	}
+	if n != int64(len(header)+len(data)) {
+		return io.ErrShortWrite
+	}
+
+	return nil
+}
+
+func frameHeader(size int) ([4]byte, error) {
+	var header [4]byte
+	if size == 0 {
+		return header, ErrBadRequest
+	}
+	if size > maxFrameSize {
+		return header, ErrTooLarge
+	}
+
+	binary.BigEndian.PutUint32(header[:], uint32(size))
+
+	return header, nil
 }
 
 func writeFull(w io.Writer, data []byte) error {

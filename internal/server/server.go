@@ -140,7 +140,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 			return
 		}
-		if err := protocol.WriteFrame(conn, data); err != nil {
+		if err := protocol.WriteFrameBuffers(conn, data); err != nil {
 			if !errors.Is(err, net.ErrClosed) {
 				log.Printf("write TCP frame: %v", err)
 			}

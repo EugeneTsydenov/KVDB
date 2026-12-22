@@ -75,15 +75,15 @@ func (c *Client) Do(packet protocol.Packet) (protocol.Response, error) {
 		return protocol.Response{}, net.ErrClosed
 	}
 	if err := c.conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
-		return c.failRequest(fmt.Errorf("set deadline: %w", err))
+		return protocol.Response{}, c.failRequest(fmt.Errorf("set deadline: %w", err))
 	}
 	if err := protocol.WriteFrame(c.conn, data); err != nil {
-		return c.failRequest(fmt.Errorf("write request frame: %w", err))
+		return protocol.Response{}, c.failRequest(fmt.Errorf("write request frame: %w", err))
 	}
 
 	resp, err := c.readResponse(packet)
 	if err != nil {
-		return c.failRequest(err)
+		return protocol.Response{}, c.failRequest(err)
 	}
 
 	return resp, nil
@@ -125,14 +125,15 @@ func (c *Client) readResponse(request protocol.Packet) (protocol.Response, error
 	return resp, nil
 }
 
-func (c *Client) failRequest(err error) (protocol.Response, error) {
+func (c *Client) failRequest(err error) error {
 	_ = c.Close()
+
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
-		return protocol.Response{}, ErrRequestTimeout
+		return ErrRequestTimeout
 	}
 
-	return protocol.Response{}, err
+	return err
 }
 
 func matchesBatchResults(items []protocol.BatchItem, results []protocol.BatchResult) bool {

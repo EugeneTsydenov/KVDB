@@ -3,6 +3,8 @@ package protocol
 import "kvdb/internal/protocol/pb"
 
 // ValidateResponse checks the format of a server response for the given operation.
+//
+//nolint:cyclop
 func ValidateResponse(op OpCode, resp *pb.Response) error {
 	if resp == nil {
 		return ErrBadRequest

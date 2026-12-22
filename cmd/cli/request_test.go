@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"math"
 	"testing"
 
 	"kvdb/internal/protocol"
@@ -54,8 +56,8 @@ func TestParseTTLBoundariesAndInvalidValues(t *testing.T) {
 	}{
 		{name: "zero", input: "0", want: 0},
 		{name: "one", input: "1", want: 1},
-		{name: "maximum", input: "9223372036854", want: 9223372036854},
-		{name: "maximum plus one", input: "9223372036855", wantErr: true},
+		{name: "maximum duration", input: "9223372036854", want: 9223372036854},
+		{name: "above maximum duration", input: "9223372036855", want: 9223372036855},
 		{name: "uint64 overflow", input: "18446744073709551616", wantErr: true},
 		{name: "negative", input: "-1", wantErr: true},
 		{name: "fractional", input: "1.5", wantErr: true},
@@ -84,11 +86,8 @@ func TestParseRequestRejectsInvalidCommandsAndArguments(t *testing.T) {
 		{name: "no command"},
 		{name: "unknown command", args: []string{"unknown"}},
 		{name: "PING extra argument", args: []string{"ping", "x"}},
-		{name: "GET missing argument", args: []string{"get"}},
 		{name: "SET missing value", args: []string{"set", "k"}},
 		{name: "SET too many arguments", args: []string{"set", "k", "v", "1", "extra"}},
-		{name: "EXPIRE zero TTL", args: []string{"expire", "k", "0"}},
-		{name: "EXPIRE missing TTL", args: []string{"expire", "k"}},
 		{name: "KEYS missing pattern", args: []string{"keys"}},
 		{name: "DEL extra argument", args: []string{"del", "k", "x"}},
 		{name: "SET negative TTL", args: []string{"set", "k", "v", "-1"}},
@@ -97,6 +96,46 @@ func TestParseRequestRejectsInvalidCommandsAndArguments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := parseRequest(tc.args); err == nil {
 				t.Fatalf("parseRequest(%q) unexpectedly succeeded", tc.args)
+			}
+		})
+	}
+}
+
+func TestParseRequestLeavesRepresentableErrorsForServer(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		op   protocol.OpCode
+		key  string
+		ttl  uint64
+	}{
+		{name: "GET missing key", args: []string{"get"}, op: protocol.OpGet},
+		{name: "EXPIRE zero TTL", args: []string{"expire", "k", "0"}, op: protocol.OpExpire, key: "k"},
+		{name: "EXPIRE missing TTL", args: []string{"expire", "k"}, op: protocol.OpExpire, key: "k"},
+		{
+			name: "SET TTL above duration limit",
+			args: []string{"set", "k", "v", "9223372036855"},
+			op:   protocol.OpSet,
+			key:  "k",
+			ttl:  9223372036855,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			packet, err := parseRequest(tc.args)
+			if err != nil {
+				t.Fatalf("parseRequest(%q): %v", tc.args, err)
+			}
+			if packet.Op != tc.op || packet.Request == nil {
+				t.Fatalf("parseRequest(%q) returned packet %#v, want request for %s", tc.args, packet, tc.op)
+			}
+			req := packet.Request
+			if string(req.Key) != tc.key || req.TTLMs != tc.ttl {
+				t.Fatalf("request key and TTL = (%q, %d), want (%q, %d)", req.Key, req.TTLMs, tc.key, tc.ttl)
+			}
+			if err := protocol.ValidateRequest(packet.Op, req.ToPbRequest()); !errors.Is(err, protocol.ErrInvalidArgument) {
+				t.Fatalf("ValidateRequest(%q) = %v, want %v", tc.args, err, protocol.ErrInvalidArgument)
 			}
 		})
 	}
@@ -126,8 +165,8 @@ func TestCheckArgsBounds(t *testing.T) {
 
 func TestParseTTLDoesNotOverflowAtUint64Boundary(t *testing.T) {
 	t.Parallel()
-	if _, err := parseTTL("18446744073709551615"); err == nil {
-		t.Fatal("ParseUint max value must be rejected because it exceeds the maximum TTL")
+	if ttl, err := parseTTL("18446744073709551615"); err != nil || ttl != math.MaxUint64 {
+		t.Fatalf("parseTTL(MaxUint64) = (%d, %v), want (%d, nil)", ttl, err, uint64(math.MaxUint64))
 	}
 	if _, err := parseTTL("18446744073709551616"); err == nil {
 		t.Fatal("uint64 overflow must be rejected")

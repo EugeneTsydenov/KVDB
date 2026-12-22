@@ -213,18 +213,18 @@ response {
 
 ### CLI
 
-Сервер запускается из корня репозитория.
+Команды выполняются из корня монорепозитория.
 
 ```sh
-go run ./cmd/server
+go -C kvdb run ./cmd/server
 ```
 
 Во втором терминале можно проверить одиночную команду, батч и транзакцию.
 
 ```sh
-go run ./cmd/cli ping
-go run ./cmd/cli batch set x 1, get x
-printf 'MULTI\nSET tx:key 10\nGET tx:key\nEXEC\n' | go run ./cmd/cli -i
+go -C kvdb run ./cmd/cli ping
+go -C kvdb run ./cmd/cli batch set x 1, get x
+printf 'MULTI\nSET tx:key 10\nGET tx:key\nEXEC\n' | go -C kvdb run ./cmd/cli -i
 ```
 
 Вывод успешной транзакции.
@@ -240,7 +240,7 @@ QUEUED
 Этот пример показывает ошибку постановки `GET` без ключа.
 
 ```sh
-printf 'MULTI\nSET tx:abort 10\nGET\nEXEC\n' | go run ./cmd/cli -i
+printf 'MULTI\nSET tx:abort 10\nGET\nEXEC\n' | go -C kvdb run ./cmd/cli -i
 ```
 
 Сервер возвращает `OK`, `QUEUED`, `INVALID_ARGUMENT` и `EXECABORT`. CLI выводит ошибки в stderr и продолжает читать команды на том же соединении. `SET tx:abort` из этой очереди не выполняется.

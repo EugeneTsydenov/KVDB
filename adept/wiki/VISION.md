@@ -72,7 +72,7 @@ The planned cluster architecture includes these layers.
 
 ## 7. Networking
 
-Clients exchange length-prefixed Protobuf packets over TCP. Request IDs correlate responses within a connection. A payload can be up to 4 MiB. The Go client uses one deadline for each request and response exchange, sends each request once, and closes the connection after an exchange failure. Inter-node communication will be designed with the cluster. [Wire protocol](../../docs/PROTOCOL.md)
+Clients exchange length-prefixed Protobuf packets over TCP. Request IDs correlate responses within a connection. A payload can be up to 4 MiB. The Go client uses one deadline for each request and response exchange, sends each request once, and closes the connection after an exchange failure. Inter-node communication will be designed with the cluster. [Wire protocol](../../kvdb/docs/PROTOCOL.md)
 
 ## 8. Consistency and Replication
 In the planned cluster, each distributed shard will have one primary node and a configurable number of replicas. The primary will propagate writes to replicas.

@@ -7,6 +7,10 @@ modules:
 lint:
   use:
     - STANDARD
+  ignore_only:
+    # Keep the existing path in the v1 schema module.
+    PACKAGE_DIRECTORY_MATCH:
+      - api/proto/v1/kvdb.proto
 
 breaking:
   use:

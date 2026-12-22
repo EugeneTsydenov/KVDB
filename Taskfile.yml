@@ -12,16 +12,19 @@ tasks:
 
   test:
     desc: "Запустить все тесты с проверкой гонок"
+    dir: kvdb
     cmds:
       - go test -v -race ./...
 
   test:short:
     desc: "Запустить быстрые тесты"
+    dir: kvdb
     cmds:
       - go test -short ./...
 
   test:cover:
     desc: "Запустить тесты и создать HTML-отчёт о покрытии"
+    dir: kvdb
     cmds:
       - go test -coverprofile=coverage.out ./...
       - go tool cover -html=coverage.out -o coverage.html
@@ -29,27 +32,32 @@ tasks:
 
   bench:
     desc: "Запустить Go-бенчмарки"
+    dir: kvdb
     cmds:
       - go test -bench=. -benchmem ./...
 
   lint:
     desc: "Проверить Go-код с помощью golangci-lint"
+    dir: kvdb
     cmds:
       - golangci-lint run ./...
 
   fmt:
     desc: "Отформатировать Go-код"
+    dir: kvdb
     cmds:
       - golangci-lint fmt
 
   deps:
     desc: "Загрузить и обновить Go-зависимости"
+    dir: kvdb
     cmds:
       - go mod download
       - go mod tidy
 
   clean:
     desc: "Удалить временные файлы"
+    dir: kvdb
     cmds:
       - rm -f coverage.out coverage.html
 
@@ -57,26 +65,31 @@ tasks:
 
   proto:lint:
     desc: "Проверить стиль Protobuf-схем"
+    dir: kvdb
     cmds:
       - buf lint
 
   proto:format:
     desc: "Отформатировать Protobuf-схемы"
+    dir: kvdb
     cmds:
       - buf format -w
 
   proto:build:
     desc: "Проверить компиляцию Protobuf-схем"
+    dir: kvdb
     cmds:
       - buf build
 
   proto:generate:
     desc: "Сгенерировать Go-код из Protobuf"
+    dir: kvdb
     cmds:
       - buf generate
 
   proto:push:
     desc: "Опубликовать Protobuf-схемы в Buf Registry"
+    dir: kvdb
     deps:
       - proto:lint
     cmds:

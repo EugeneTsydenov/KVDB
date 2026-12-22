@@ -1,5 +1,6 @@
 # Compiled binaries
 /bin/
+/kvdb/bin/
 *.exe
 *.exe;
 *.dll

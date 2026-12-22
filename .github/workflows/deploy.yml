@@ -4,6 +4,9 @@ name: Deploy KVDB
 on:
   push:
     branches: [main]
+    paths:
+      - 'kvdb/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:
@@ -35,7 +38,7 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ./kvdb
           platforms: linux/amd64
           push: true
           tags: |

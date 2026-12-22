@@ -14,6 +14,8 @@
 
 KVDB — учебный проект, вдохновлённый Redis. Текущая версия работает на одном узле. Сервер хранит данные в памяти, обслуживает TCP-соединения параллельно и обменивается с клиентом пакетами Protobuf.
 
+Сервер, TCP-клиент, CLI и benchmark находятся в `kvdb/`. В монорепозитории также запланированы `frontend/` для веб-интерфейса в духе Redis Insight и `backend/` для его API.
+
 ## ✨ Возможности
 
 - `PING`, `GET`, `SET`, `SETNX` и `DEL`.
@@ -29,21 +31,23 @@ Lua, распределение данных между узлами, репли
 Для сборки и запуска нужен Go 1.25.3 или новее. Из корня репозитория запусти сервер на порту `9000`.
 
 ```sh
-go run ./cmd/server
+go -C kvdb run ./cmd/server
 ```
 
 В другом терминале можно проверить обычные команды и транзакцию.
 
 ```sh
-go run ./cmd/cli ping
-go run ./cmd/cli set greeting hello
-go run ./cmd/cli get greeting
-printf 'MULTI\nSET counter 10\nGET counter\nEXEC\n' | go run ./cmd/cli -i
+go -C kvdb run ./cmd/cli ping
+go -C kvdb run ./cmd/cli set greeting hello
+go -C kvdb run ./cmd/cli get greeting
+printf 'MULTI\nSET counter 10\nGET counter\nEXEC\n' | go -C kvdb run ./cmd/cli -i
 ```
 
 В режиме `-i` CLI читает по одной команде из stdin и использует одно TCP-соединение до конца ввода. Адрес по умолчанию — `127.0.0.1:9000`. Его можно сменить флагом `-addr`, а дедлайн запроса — флагом `-timeout`.
 
 ## 🛠 Инструменты разработки
+
+Команды Task выполняются из корня монорепозитория. Для прямого запуска Go используй `go -C kvdb`, например `go -C kvdb test -v -race ./...`. Docker-образ сервера собирается из корня командой `docker build -t kvdb ./kvdb`.
 
 - **Task** — запуск задач из `Taskfile.yml`. [Установка Task](https://taskfile.dev/installation/)
 - **golangci-lint** — статический анализ и форматирование. [Установка golangci-lint](https://golangci-lint.run/welcome/install/)
@@ -69,15 +73,17 @@ printf 'MULTI\nSET counter 10\nGET counter\nEXEC\n' | go run ./cmd/cli -i
 ## 📁 Структура проекта
 
 ```text
-cmd/server/  # Запуск TCP-сервера
-cmd/cli/     # Командная строка
-internal/    # Протокол, клиент, сервер, обработчик и хранилище
-api/proto/   # Схема Protobuf
-docs/        # Контракт протокола и примеры
-adept/wiki/  # Требования и видение проекта
+kvdb/
+  cmd/server/     # Запуск TCP-сервера
+  cmd/cli/        # Командная строка
+  cmd/benchmark/  # Нагрузочная утилита
+  internal/       # Протокол, клиент, сервер, обработчик и хранилище
+  api/proto/      # Схема Protobuf
+  docs/           # Контракт протокола и примеры
+adept/wiki/       # Требования и видение проекта
 ```
 
-- [Протокол TCP и Protobuf](docs/PROTOCOL.md)
+- [Протокол TCP и Protobuf](kvdb/docs/PROTOCOL.md)
 - [Спецификация требований](adept/wiki/SOFTWARE_REQUIREMENTS_SPEC.md)
 - [Техническое задание](adept/wiki/TECHNICAL_TASK.md)
 

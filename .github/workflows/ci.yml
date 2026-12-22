@@ -14,6 +14,9 @@ jobs:
   test:
     name: Test and Lint
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kvdb
 
     steps:
       - name: Checkout code
@@ -22,24 +25,18 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25.3'
+          go-version-file: kvdb/go.mod
           cache: true
+          cache-dependency-path: kvdb/go.sum
 
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
+      - name: Download Go dependencies
+        run: go mod download
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.5
-
-      - name: Install dependencies
-        run: task deps
-
-      - name: Run linter
-        run: task lint
+          working-directory: kvdb
 
       - name: Run unit tests
-        run: task test
+        run: go test -v -race ./...
